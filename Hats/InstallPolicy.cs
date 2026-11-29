@@ -95,6 +95,14 @@ public static class InstallPolicy
             }
         }
         Scan(source);
+        var scheduled = copies.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var required in new[] { "atmosphere/package3", "atmosphere/nexus-pack.json",
+            "atmosphere/kips/nexus-loader.kip", "atmosphere/stratosphere.romfs",
+            "bootloader/hekate_ipl.ini", "bootloader/nexus-eject/ams-mitm.kip" })
+        {
+            if (File.Exists(Paths.Checked(source, required)) && !scheduled.Contains(required))
+                throw new InvalidDataException($"A protection setting blocks a firmware file this pack needs: {required}. Review your protected paths before updating.");
+        }
         return new(replace.ToArray(), copies.ToArray(), directories.ToArray(), protectedPaths.Order().ToArray(), modules.ToArray(), skipped);
     }
 }

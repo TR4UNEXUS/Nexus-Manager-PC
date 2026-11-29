@@ -37,7 +37,7 @@ public static class NexusProtection
             ?? throw new IOException("The included Nexus protection list is missing. Reinstall the desktop app.");
         using var reader = new StreamReader(stream, new UTF8Encoding(false, true));
         var json = reader.ReadToEnd();
-        var paths = ExclusionService.Parse(json);
+        var paths = ExclusionService.Parse(json).Concat(MandatoryPaths).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
         return new(ReleaseService.Repository, ExclusionService.FileName, "bundled:" + digest, digest, DateTime.UtcNow, paths, json);
     }
