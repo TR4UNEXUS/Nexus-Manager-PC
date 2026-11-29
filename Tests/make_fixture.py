@@ -109,4 +109,15 @@ for title,kind,version in [(family+0x800,0x81,65536),(family+0x1001,0x82,0),(fam
     n=nca(1,layer+bytes(480)+data,fs)
     extra.append((digest(n)[:16].hex()+".cnmt.nca",n))
 (root/"extras.nsp").write_bytes(pfs(extra))
+title,kind,version=family+0x800,0x81,131072
+manifest=bytearray(32+24+56)
+struct.pack_into("<QIBBHH",manifest,0,title,version,kind,0,24,1)
+struct.pack_into("<Q",manifest,32,family)
+manifest[56:]=cnmt[48:104]
+data=pfs([("Content.cnmt",manifest)])
+layer=digest(data)
+fs[8:40]=digest(layer)
+struct.pack_into("<Q",fs,72,len(data))
+new_patch=nca(1,layer+bytes(480)+data,fs)
+(root/"new-update.nsp").write_bytes(pfs(extra[:3]+[(digest(new_patch)[:16].hex()+".cnmt.nca",new_patch)]))
 

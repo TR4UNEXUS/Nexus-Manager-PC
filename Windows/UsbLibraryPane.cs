@@ -12,12 +12,16 @@ sealed class UsbLibraryPane : UserControl
         View=View.Details,FullRowSelect=true,MultiSelect=false,HideSelection=false,ShowItemToolTips=true};
     readonly Label details=new(){Text="Game details",UseMnemonic=false,Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true};
     readonly Label summary=new(){Name="SelectedGame",Dock=DockStyle.Fill,AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft};
+    readonly TextBox description=new(){Name="GameDescription",AccessibleName="Game description",Dock=DockStyle.Fill,
+        ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,BorderStyle=BorderStyle.None,TabStop=true};
+    readonly Dictionary<ulong,byte[]> downloadedCovers=[];
+    CancellationTokenSource? artwork;
     readonly Label status=new(){Dock=DockStyle.Fill,AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft};
     readonly WorkspaceEmpty empty=new(WorkspaceIcon.Library);
     readonly PictureBox selectedCover=new(){Dock=DockStyle.Fill,SizeMode=PictureBoxSizeMode.Zoom,Margin=new Padding(4,2,8,2),AccessibleName="Selected game cover"};
     readonly SplitContainer split=new(){Dock=DockStyle.Fill,Orientation=Orientation.Horizontal,Size=new Size(800,400),Panel1MinSize=80,Panel2MinSize=85,SplitterWidth=5};
     readonly OperationProgressBar bar=new();
-    readonly Button refresh,remove,recover,compress,scanSavings;
+    readonly Button refresh,remove,recover,compress,scanSavings,import;
     readonly Dictionary<ulong,CompressionEstimate> estimates=[];
     CancellationTokenSource? savingsScan;
     Task savingsTask=Task.CompletedTask;
@@ -40,28 +44,29 @@ sealed class UsbLibraryPane : UserControl
         foreach(var label in new[]{"Game","Installed version","Updates","DLC","USB size","Compression","Est. saving","File check"})covers.Columns.Add(label);
         foreach(var label in new[]{"Content","Display version","Content version","Title ID","USB size","File check"})parts.Columns.Add(label);
         split.Panel1.Controls.Add(covers);
-        var body=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=3,Padding=new Padding(2,4,2,0)};
-        body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,62));body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        var body=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=4,Padding=new Padding(2,4,2,0)};
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,88));body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         details.Font=new Font(Font.FontFamily,12,FontStyle.Bold);
-        body.RowStyles.Add(new RowStyle(SizeType.Absolute,details.Font.Height+9));body.RowStyles.Add(new RowStyle(SizeType.Absolute,Math.Max(28,Font.Height+10)));body.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-        split.Panel2.Controls.Add(body);body.Controls.Add(selectedCover,0,0);body.SetRowSpan(selectedCover,2);
-        body.Controls.Add(details,1,0);body.Controls.Add(summary,1,1);body.Controls.Add(parts,0,2);body.SetColumnSpan(parts,2);
+        body.RowStyles.Add(new RowStyle(SizeType.Absolute,details.Font.Height+9));body.RowStyles.Add(new RowStyle(SizeType.Absolute,Math.Max(28,Font.Height+10)));body.RowStyles.Add(new RowStyle(SizeType.Absolute,Font.Height*3+5));body.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        split.Panel2.Controls.Add(body);body.Controls.Add(selectedCover,0,0);body.SetRowSpan(selectedCover,3);
+        body.Controls.Add(details,1,0);body.Controls.Add(summary,1,1);body.Controls.Add(description,1,2);body.Controls.Add(parts,0,3);body.SetColumnSpan(parts,2);
         if(NexusTheme.Enabled){
             BackColor=NexusTheme.Background;ForeColor=NexusTheme.Text;split.BackColor=NexusTheme.Edge;
-            body.BackColor=NexusTheme.Background;summary.ForeColor=status.ForeColor=NexusTheme.Secondary;
+            description.BackColor=body.BackColor=NexusTheme.Background;description.ForeColor=NexusTheme.Text;summary.ForeColor=status.ForeColor=NexusTheme.Secondary;
         }
-        var tools=new TableLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,ColumnCount=6,RowCount=3};
-        tools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));for(int i=0;i<5;i++)tools.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var tools=new TableLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,ColumnCount=7,RowCount=3};
+        tools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));for(int i=0;i<6;i++)tools.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.Controls.Add(tools,0,1);
         refresh=LibraryWindow.ButtonFor("Refresh",()=>{sessionEstimates.Clear();bar.Clear();Reload();});remove=LibraryWindow.ButtonFor("Delete selected…",async()=>await Change(false));
+        import=LibraryWindow.ButtonFor("Create Switch import",async()=>await CreateImport());
         recover=LibraryWindow.ButtonFor("Recover library",async()=>await Change(true));recover.Visible=false;
         compress=LibraryWindow.ButtonFor("Compress game…",async()=>{if(compressing)write?.Cancel();else await CompressGame();});
         scanSavings=LibraryWindow.ButtonFor("Scan savings",()=>{if(savingsScan!=null)savingsScan.Cancel();else StartSavings(automatic:false);});
         tools.RowStyles.Add(new RowStyle(SizeType.AutoSize));tools.RowStyles.Add(new RowStyle(SizeType.AutoSize));tools.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         status.Height=Font.Height+6;status.MinimumSize=new Size(0,Font.Height+6);
-        tools.Controls.Add(status,0,0);tools.SetColumnSpan(status,6);
-        tools.Controls.Add(bar,0,1);tools.SetColumnSpan(bar,6);
-        tools.Controls.Add(recover,1,2);tools.Controls.Add(refresh,2,2);tools.Controls.Add(scanSavings,3,2);tools.Controls.Add(compress,4,2);tools.Controls.Add(remove,5,2);
+        tools.Controls.Add(status,0,0);tools.SetColumnSpan(status,7);
+        tools.Controls.Add(bar,0,1);tools.SetColumnSpan(bar,7);
+        tools.Controls.Add(recover,1,2);tools.Controls.Add(refresh,2,2);tools.Controls.Add(scanSavings,3,2);tools.Controls.Add(compress,4,2);tools.Controls.Add(remove,5,2);tools.Controls.Add(import,6,2);
         covers.SelectedIndexChanged+=(_,_)=>ShowSelection();
         covers.ColumnClick+=(_,e)=>{descending=e.Column==sortColumn&&!descending;sortColumn=e.Column;SortGames();};
         covers.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Delete && remove.Enabled){e.Handled=true;remove.PerformClick();}};
@@ -98,7 +103,7 @@ sealed class UsbLibraryPane : UserControl
         return savingsTask;
     }
     public Task StopReading(){scan?.Cancel();return StopSavings();}
-    public void Cancel(){write?.Cancel();_ = StopReading();}
+    public void Cancel(){artwork?.Cancel();write?.Cancel();_ = StopReading();}
 
     protected override void Dispose(bool disposing){
         if(disposing){Cancel();var images=covers.SmallImageList;covers.SmallImageList=null;images?.Dispose();selectedCover.Image?.Dispose();}
@@ -108,13 +113,14 @@ sealed class UsbLibraryPane : UserControl
         bool idle=write==null && scan==null;
         refresh.Enabled=idle && volume!=null && keyPath!=null;
         recover.Enabled=idle && recover.Visible;
+        import.Enabled=idle && !recover.Visible && covers.SelectedItems.Count>0 && covers.SelectedItems.Cast<ListViewItem>().All(r=>r.Tag is Family g && g.Complete);
         remove.Enabled=idle && !recover.Visible && inventory?.Unidentified==0 && covers.SelectedItems.Count>0 &&
-            covers.SelectedItems.Cast<ListViewItem>().All(row=>row.Tag is Family g && g.Complete && (g.Id>>56)==1);
+            covers.SelectedItems.Cast<ListViewItem>().All(row=>row.Tag is Family {DirectFolder:null} g && g.Complete && (g.Id>>56)==1);
         scanSavings.Text=savingsScan!=null?"Cancel scan":"Scan savings";
         scanSavings.Enabled=savingsScan!=null||(idle&&!recover.Visible&&inventory?.Games.Count>0);
         compress.Text=compressing?"Cancel compression":"Compress game…";
         compress.Enabled=compressing || (idle && !recover.Visible && covers.SelectedItems.Count==1 &&
-            covers.SelectedItems[0].Tag is Family selected && selected.Complete && (selected.Id>>56)==1);
+            covers.SelectedItems[0].Tag is Family {DirectFolder:null} selected && selected.Complete && (selected.Id>>56)==1);
     }
     void Clear(){
         inventory=null;estimates.Clear();covers.Items.Clear();var old=covers.SmallImageList;covers.SmallImageList=null;old?.Dispose();recover.Visible=false;ShowSelection();
@@ -200,7 +206,7 @@ sealed class UsbLibraryPane : UserControl
     }
     void RememberEstimate(Family game,CompressionEstimate estimate){
         estimates[game.Id]=estimate;
-        var row=covers.Items.Cast<ListViewItem>().First(r=>r.Tag is Family g&&g.Id==game.Id);
+        var row=covers.Items.Cast<ListViewItem>().First(r=>r.Tag is Family {DirectFolder:null} g&&g.Id==game.Id);
         row.SubItems[6].Text=estimate.RowSavings;
         row.ToolTipText=estimate.Description;
         if(volume!=null&&keyPath!=null){
@@ -211,7 +217,7 @@ sealed class UsbLibraryPane : UserControl
     }
     void StartSavings(bool automatic){
         if(write!=null||scan!=null||savingsScan!=null||recover.Visible||volume is not {} target||keyPath is not {} keys)return;
-        var rows=covers.Items.Cast<ListViewItem>().Where(row=>automatic
+        var rows=covers.Items.Cast<ListViewItem>().Where(r=>r.Tag is Family {DirectFolder:null}).Where(row=>automatic
             ? !estimates.ContainsKey(((Family)row.Tag!).Id)
             : row.Selected||covers.SelectedItems.Count==0).ToArray();
         if(rows.Length==0)return;
@@ -266,7 +272,7 @@ sealed class UsbLibraryPane : UserControl
 
     public async void Reload(string? message=null){
         if(IsWriting||IsDisposed)return;
-        var priorSavings=StopSavings();scan?.Cancel();scan=null;Clear();
+        artwork?.Cancel();downloadedCovers.Clear();var priorSavings=StopSavings();scan?.Cancel();scan=null;Clear();
         var target=volume;var keys=keyPath;
         empty.Visible=true;split.Visible=false;
         if(target==null||keys==null){
@@ -279,11 +285,14 @@ sealed class UsbLibraryPane : UserControl
         try{
             await priorSavings;current.Token.ThrowIfCancellationRequested();
             var result=await Task.Run(()=>{
-                target.Check();Library.RecoverInstallIfNeeded(target.Root,target.Check);var data=Library.Scan(target.Root,RememberedKeys.Current.Open(keys),current.Token);
+                target.Check();Library.RecoverInstallIfNeeded(target.Root,target.Check);var keyset=RememberedKeys.Current.Open(keys);
+                var data=Library.Scan(target.Root,keyset,current.Token);
+                var folders=new GameFolderWriter(target.Root,path=>GameFolderMetadata.Read(path,keyset,current.Token,artwork:true),current.Token,target.Check);
+                data.Games.AddRange(folders.ReadLibrary());
                 bool pending=Library.NeedsRecovery(target.Root);target.Check();return (data,pending);
             },current.Token);
             if(IsDisposed||current!=scan||current.IsCancellationRequested)return;
-            inventory=result.data;recover.Visible=result.pending;Render(inventory);
+            inventory=result.data;recover.Visible=result.pending;Render(inventory);_ = LoadMissingCovers();
             bool hasGames=inventory.Games.Count!=0;split.Visible=hasGames;empty.Visible=!hasGames;
             if(!hasGames)empty.SetMessage("No games listed",inventory.Unidentified>0?"This drive contains files Manager could not identify.":"Use Install games to add packages to this drive.");
             status.Text=message??(result.pending?"An interrupted deletion needs recovery.":inventory.Unidentified>0?
@@ -312,9 +321,10 @@ sealed class UsbLibraryPane : UserControl
                 if(game.Icon!=null && Thumbnail(game.Icon,side) is Bitmap bitmap){
                     using(bitmap){image=icons.Images.Count;icons.Images.Add(bitmap);}
                 }
-                var row=new ListViewItem([game.Name,CurrentVersion(game),Updates(game).ToString(),Dlc(game).ToString(),FormatSize(game.Bytes),CompressionLabel(game),"—",game.Complete?"Files present":"Needs checking"],image){Tag=game,ToolTipText=game.Name+" · "+game.Id.ToString("X16")};
+                string name=DisplayName(game);
+                var row=new ListViewItem([name,CurrentVersion(game),Updates(game).ToString(),Dlc(game).ToString(),FormatSize(game.Bytes),CompressionLabel(game),"—",game.Complete?"Files present":"Needs checking"],image){Tag=game,ToolTipText=game.Name+" · "+game.Id.ToString("X16")};
                 covers.Items.Add(row);
-                if(game.Complete&&volume!=null&&keyPath!=null&&sessionEstimates.TryGetValue((volume.Root,volume.Serial,keyPath,ContentStamp(game)),out var saved)){
+                if(game.DirectFolder==null&&game.Complete&&volume!=null&&keyPath!=null&&sessionEstimates.TryGetValue((volume.Root,volume.Serial,keyPath,ContentStamp(game)),out var saved)){
                     estimates[game.Id]=saved;row.SubItems[6].Text=saved.RowSavings;row.ToolTipText=saved.Description;
                 }
             }
@@ -356,7 +366,7 @@ sealed class UsbLibraryPane : UserControl
     static Member Latest(Family g)=>g.Members.OrderBy(m=>m.Metadata.Type==0x81?0:m.Metadata.Type==0x80?1:2)
         .ThenByDescending(m=>m.Metadata.Game.Version).First();
     static string CurrentVersion(Family g){var m=Latest(g);return m.DisplayVersion??$"v{m.Metadata.Game.Version}";}
-    static string CompressionLabel(Family game)=>game.Compression switch {
+    static string CompressionLabel(Family game)=>game.DirectFolder!=null?"Direct Play":game.Compression switch {
         CompressionState.NexusCompressed=>"Nexus compressed",CompressionState.NexusBase=>"Nexus base",
         CompressionState.Compressed=>"Compressed",CompressionState.CompressedBase=>"Compressed base",
         CompressionState.Rebuilt=>"Compressor mark",CompressionState.CompressedData=>"Compressed data",
@@ -379,16 +389,19 @@ sealed class UsbLibraryPane : UserControl
     void ShowSelection(){
         parts.BeginUpdate();
         try{
-            parts.Items.Clear();var selected=covers.SelectedItems;
+            parts.Items.Clear();description.Text="";var selected=covers.SelectedItems;
             var oldCover=selectedCover.Image;selectedCover.Image=null;oldCover?.Dispose();
             if(selected.Count!=1||selected[0].Tag is not Family g){
                 details.Text="Game details";summary.Text=selected.Count>1?$"{selected.Count} games selected":"Select a game to see its base game, updates and DLC.";return;
             }
-            details.Text=g.Name;
-            if(g.Icon!=null)selectedCover.Image=Thumbnail(g.Icon,Math.Clamp(LogicalToDeviceUnits(48),32,112));
+            details.Text=DisplayName(g);
+            string? synopsis=GameCatalog.Get(g.Id)?[1];
+            description.Text=string.IsNullOrWhiteSpace(synopsis)?"A description is unavailable for this title.":synopsis;
+            var image=downloadedCovers.GetValueOrDefault(g.Id)??g.Icon;
+            if(image!=null)selectedCover.Image=Thumbnail(image,Math.Clamp(LogicalToDeviceUnits(78),32,160));
             summary.UseMnemonic=false;
             int updates=Updates(g);
-            summary.Text=$"Title ID  {g.Id:X16}     ·     {FormatSize(g.Bytes)} on USB     ·     {updates} {(updates==1?"update":"updates")}     ·     {Dlc(g)} DLC";
+            summary.Text=$"{(g.DirectFolder!=null?"Direct Play USB":"Installed on USB")}     ·     Title ID  {g.Id:X16}     ·     {FormatSize(g.Bytes)} on USB     ·     {updates} {(updates==1?"update":"updates")}     ·     {Dlc(g)} DLC";
             foreach(var m in g.Members.OrderBy(m=>m.Metadata.Type).ThenBy(m=>m.Metadata.Game.Id).ThenByDescending(m=>m.Metadata.Game.Version)){
                 string kind=m.Metadata.Type==0x84?"DLC update":m.Metadata.Game.Kind;
                 var check=m.Issues.Count==0?"Files present":$"{m.Issues.Count} file issue(s) · open for details";
@@ -397,6 +410,42 @@ sealed class UsbLibraryPane : UserControl
                 parts.Items.Add(row);
             }
         }finally{parts.EndUpdate();SetActions();}
+    }
+    static string DisplayName(Family game)=>game.Name.StartsWith("Game "+game.Id.ToString("X16"),StringComparison.Ordinal)
+        ? GameCatalog.Get(game.Id)?[0]??game.Name : game.Name;
+    async Task LoadMissingCovers(){
+        var current=new CancellationTokenSource();artwork=current;
+        try {
+            var images=covers.SmallImageList;
+            if(images==null)return;
+            foreach(var row in covers.Items.Cast<ListViewItem>().ToArray()) {
+                if(row.ImageIndex!=0 || row.Tag is not Family game || GameCatalog.Get(game.Id) is not {} entry)continue;
+                var bytes=downloadedCovers.GetValueOrDefault(game.Id)??await GameCatalog.Cover(entry[2],current.Token);
+                if(current.IsCancellationRequested || IsDisposed || images!=covers.SmallImageList)return;
+                if(bytes==null)continue;
+                using var bitmap=Thumbnail(bytes,images.ImageSize.Width);if(bitmap==null)continue;
+                downloadedCovers[game.Id]=bytes;
+                int index=images.Images.Count;images.Images.Add(bitmap);row.ImageIndex=index;
+                if(row.Selected)ShowSelection();
+            }
+        }catch(OperationCanceledException)when(current.IsCancellationRequested){}
+        finally{if(artwork==current)artwork=null;current.Dispose();}
+    }
+    async Task CreateImport(){
+        if(!import.Enabled || volume is not {} target || keyPath is not {} keys)return;
+        var selected=covers.SelectedItems.Cast<ListViewItem>().Select(r=>(Family)r.Tag!).ToList();
+        if(selected.Where(g=>g.DirectFolder!=null).GroupBy(g=>g.Id).Any(g=>g.Count()>1)){
+            MessageBox.Show(this,"Select one Direct Play folder per game.","Create Switch import");return;
+        }
+        write=new();var token=write.Token;SetActions();WriteStateChanged?.Invoke();
+        try{
+            await StopSavings();
+            var (ready,errors)=await Task.Run(()=>Library.CreateImports(target.Root,selected,RememberedKeys.Current.Open(keys),token,target.Check),token);
+            string message=$"Ready to import: {ready} of {selected.Count}. Connect the drive and open Switch Manager 0.2.55 from HOME. To retry, choose Install Games → Import from PC.";
+            if(errors.Count>0)message+="\n\n"+string.Join("\n",errors);
+            status.Text=$"{ready} game(s) ready for Switch import";MessageBox.Show(this,message,"Create Switch import");
+        }catch(OperationCanceledException){} catch(Exception ex){MessageBox.Show(this,ex.Message,"Create Switch import");}
+        finally{write.Dispose();write=null;SetActions();WriteStateChanged?.Invoke();}
     }
     async Task Change(bool recovery){
         if(write!=null||scan!=null||volume is not Volume target||keyPath is not string keys)return;

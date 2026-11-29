@@ -9,8 +9,19 @@ static void Reject(Action action) {
     throw new Exception("Expected rejection");
 }
 string root=Path.Combine(Path.GetTempPath(),"nexus-pc-test-"+Guid.NewGuid().ToString("N"));
+if(args is ["solid-index",var nczFixture,var ncaFixture,var indexFixture]) {
+    SolidGameIndexTests.Fixture(nczFixture,ncaFixture,indexFixture);
+    return;
+}
+SolidGameIndexTests.Run();
+NczLayoutTests.Run();
 Directory.CreateDirectory(root);
 try {
+    GameFolderWriterTests.Run(root);
+    if(args is ["direct-play-fixture",var syntheticFixture,var driveRoot]) {
+        GameFolderMetadataTests.CopyEditedFixture(root,syntheticFixture,driveRoot);
+        return;
+    }
     if(args is ["compression",var keyFile,var sourceFile,var rebuiltFile]){
         var keys=Packages.OpenKeys(keyFile);
         var source=Packages.Inspect(sourceFile,keys,default);
@@ -135,6 +146,7 @@ try {
         var package=Packages.Inspect(args[1],Packages.OpenKeys(args[0]),default);
         InstallQueueTests.Run(root,args[1],Packages.OpenKeys(args[0])).GetAwaiter().GetResult();
         FormatTests.Run(root,args[1],Packages.OpenKeys(args[0]));
+        GameFolderWriterTests.RunPrepared(root,args[1],Packages.OpenKeys(args[0]));
         foreach(var name in new[]{"ticketless.nsp","cartridge-media.nsp"}){
             var example=Path.Combine(Path.GetDirectoryName(args[1])!,name);
             if(File.Exists(example)){
@@ -211,7 +223,25 @@ try {
                 Assert(expanded.Complete && expanded.Members.Count==4,"Group the base, update and DLC");
                 Assert(expanded.Members.Single(m=>m.Metadata.Type==0x81).Metadata.Game.Version==65536,"Identify installed update version");
                 Assert(expanded.Members.Where(m=>m.Metadata.Type==0x82).Select(m=>m.Metadata.Game.Id).Distinct().Count()==2,"List each installed DLC");
-                Console.WriteLine("Verified game details for a base, one update and two distinct DLC titles.");
+                var import=Library.CreateImports(drive,[expanded],keys,default,()=>{});
+                Assert(import.Ready==1 && import.Errors.Count==0,"Manual Switch import for installed content");
+                var newest=Path.Combine(Path.GetDirectoryName(extras)!,"new-update.nsp");
+                if(File.Exists(newest)){
+                    var patch=Packages.Inspect(newest,keys,default);
+                    Installer.Write(drive,[patch],new Watch(),default,updateKeys:keys);
+                    var rescanned=Library.Scan(drive,keys,default);
+                    var latest=rescanned.Games.Single(g=>g.Id==family.Id);
+                    Assert(latest.Complete && latest.Members.Count==4 && latest.Members.Single(m=>m.Metadata.Type==0x81).Metadata.Game.Version==131072,"Retire only the superseded update");
+                    Assert(rescanned.Games.All(g=>g.Complete) && rescanned.Games.Count==2,"Shared content remains available");
+                    var receipts=Directory.GetFiles(Path.Combine(drive,"nexus","pc-import","v1","removals"),"*.sync");
+                    Assert(receipts.Length==2,"Manual and replacement records");
+                    foreach(var syncPath in receipts){
+                        var syncBytes=File.ReadAllBytes(syncPath);
+                        Assert(syncBytes.AsSpan(0,4).SequenceEqual("NXL1"u8)&&SHA256.HashData(syncBytes[..^32]).AsSpan().SequenceEqual(syncBytes.AsSpan(syncBytes.Length-32)),"Checksummed library import");
+                        if(args.Length>=4)File.Copy(syncPath,Path.Combine(args[3],Path.GetFileName(syncPath)),true);
+                    }
+                }
+                Console.WriteLine("Verified game details, manual Switch import, newer update and shared data.");
             }
             Console.WriteLine("Passed library discovery, interrupted deletion recovery, permanent USB deletion, receipt, shared ownership and reinstallation.");
         }

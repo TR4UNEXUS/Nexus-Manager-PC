@@ -26,3 +26,5 @@ Reject(Feed("v0.1.10",digest:"sha256:"+new string('g',64)));
 Reject(Feed("v0.1.10",state:"processing"));
 Reject(Feed("v0.1.10",size:0));
 Console.WriteLine("Passed desktop update version, repository, asset and checksum selection tests.");
+await LocalPackTests.Run();
+HatsCardDataTests.Run();

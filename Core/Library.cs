@@ -20,6 +20,7 @@ public enum CompressionState { Unknown, NoMarker, CompressedData, Rebuilt, Compr
 public record Family(ulong Id,string Name,List<Member> Members,long Bytes,bool Complete)
 {
     public CompressionState Compression { get; init; }
+    public string? DirectFolder { get; init; }
     public byte[]? Icon {get;init;}
 }
 public record Inventory(List<Family> Games,int Unidentified,Dictionary<string,long> Files);
@@ -163,6 +164,31 @@ public static class Library
         using var guard=Lock(root);CompressedReplacement.Recover(root,check);new InstallStaging(root,check).Recover();
     }
     public static void RecoverInterrupted(string root,Action check){check();using var guard=Lock(root);Recover(root,check);}
+
+    public static (int Ready,List<string> Errors) CreateImports(string root,List<Family> selection,KeySet keyset,CancellationToken token,Action check) {
+        var errors=new List<string>();
+        check();using var guard=Library.Lock(root);
+        if(InstallStaging.Pending(root)||CompressedReplacement.Pending(root)||Library.NeedsRecovery(root))
+            throw new IOException("Finish USB library recovery first.");
+        var registered=selection.Any(g=>g.DirectFolder==null)?Library.Scan(root,keyset,token,readControls:false):null;
+        var folders=new GameFolderWriter(root,p=>GameFolderMetadata.Read(p,keyset,token),token,check);
+        int count=0;
+        foreach(var game in selection){
+            token.ThrowIfCancellationRequested();check();
+            try{
+                if(game.DirectFolder!=null)folders.ImportExisting(game);
+                else {
+                    if((game.Id>>56)!=1)throw new IOException("Switch library import supports retail-format game title IDs.");
+                    var fresh=registered!.Games.SingleOrDefault(g=>g.Id==game.Id);
+                    if(fresh==null || !fresh.Complete || !Library.Receipt(game).SequenceEqual(Library.Receipt(fresh)))
+                        throw new IOException("The game changed or has missing files. Refresh the library first.");
+                    CompressedReplacement.PostImport(root,CompressedReplacement.ImportTicket(fresh,fresh),check);
+                }
+                ++count;
+            }catch(Exception ex)when(PackageInstallQueue.CanReport(ex)){check();errors.Add(game.Name+" · "+ex.Message);}
+        }
+        return (count,errors);
+    }
 
     public static DeleteResult Delete(string root,KeySet keys,Family selected,CancellationToken token,Action check)
     {

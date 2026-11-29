@@ -70,7 +70,7 @@ public sealed record ControlInfo(string? Name,string? DisplayVersion,byte[]? Ico
         return null;
     }
 
-    internal static ControlInfo? Read(Nca nca)
+    internal static ControlInfo? Read(Nca nca,bool nameOnly=false)
     {
         try {
             using var fs=nca.OpenFileSystem(NcaSectionType.Data,IntegrityCheckLevel.ErrorOnInvalid);
@@ -80,6 +80,7 @@ public sealed record ControlInfo(string? Name,string? DisplayVersion,byte[]? Ico
                 version=Field(data.AsSpan(0x3060,16));
                 try{title=ReadTitle(data,out language);}catch(IOException){}catch(InvalidDataException){}
             }
+            if(nameOnly)return new(title,null,null);
             var marker=ReadCompressionMark(fs);
             var order=language>=0&&language<Languages.Length?Languages.Prepend(Languages[language]).Distinct():Languages;
             foreach(var lang in order.Append("Default")){

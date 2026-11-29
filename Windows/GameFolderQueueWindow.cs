@@ -1,0 +1,150 @@
+using Nexus.Pc;
+
+namespace Nexus.Desktop;
+
+partial class LibraryWindow
+{
+    const string FolderRequirements = "Automatic Direct Play import requires Nexus HATS NX2 and Switch Manager 0.2.54 or later.";
+    const string FolderNextStep = "Connect this USB drive to your Switch and open Nexus Manager from HOME. It will add the copied games, updates and DLC. To retry, open Install Games → Import from PC. Keep the packages in their game folders.";
+
+    void UpdateInstallMode()
+    {
+        bool folders = gameFolders.Checked;
+        go.Text = folders ? "Copy to USB" : "Review and install";
+        if (go is WorkspaceCommand command) { command.GreenAction = folders; command.Invalidate(); }
+        scanSavings.Visible = compressInstall.Visible = !folders;
+        list.Columns[0].Text = folders ? "Direct Play packages" : "Install queue";
+        requirements.Text = page == Page.Install && folders ? FolderRequirements : Requirements;
+        queueEmpty.SetMessage("Drop packages or folders here", folders
+            ? "Manager groups games, updates and DLC on USB and converts NSZ and XCZ files to NSP."
+            : "Add NSP, NSX, NSZ, XCI or XCZ files to your install queue.");
+    }
+
+    async Task RunGameFolders()
+    {
+        if (!CanQueue || discovery != null || keys is not string keyPath ||
+            drives.SelectedItem is not Volume target || queue.Count == 0) return;
+
+        string[] selected = queue.ToArray();
+        var result = new GameFolderCopyResult();
+        var destination = Path.Combine(target.Root, "Games");
+        string? stopped = null;
+        bool finished = false, failed = false;
+        active = new();
+        var token = active.Token;
+        library.SetSource(null, null, true);
+        LockControls();
+        bar.Begin();
+        try
+        {
+            await library.StopReading();
+            token.ThrowIfCancellationRequested();
+            status.Text = "Reading game names…";
+            var keyset = await Task.Run(() => RememberedKeys.Current.Open(keyPath), token);
+            GameFolderPackage ReadPackage(string path) => GameFolderMetadata.Read(path, keyset, token);
+            var names = Feedback<string>(++feedbackId, name => status.Text = name);
+            var packages = await Task.Run(() => {
+                var valid = new List<GameFolderPackage>();
+                foreach (var path in selected)
+                {
+                    token.ThrowIfCancellationRequested();
+                    names.Report($"Reading game details · {Path.GetFileName(path)}");
+                    try { valid.Add(ReadPackage(path)); }
+                    catch (Exception ex) when (PackageInstallQueue.CanReport(ex))
+                    {
+                        token.ThrowIfCancellationRequested();
+                        result.Failures.Add(new(path, "Reading game details", PackageInstallQueue.Reason(ex)));
+                    }
+                }
+                return valid;
+            }, token);
+            ++feedbackId;
+            token.ThrowIfCancellationRequested();
+            if (packages.Count == 0) { finished = true; return; }
+
+            var groups = packages.GroupBy(p => p.FamilyId).ToList();
+            var namesToShow = groups.Take(6).Select(g => GameFolderWriter.SuggestedName(g));
+            string review = $"Copy {packages.Count} package(s) to {destination} for Direct Play?\n\n" +
+                string.Join("\n", namesToShow);
+            if (groups.Count > 6) review += $"\n… and {groups.Count - 6} more";
+            if (result.Failures.Count > 0) review += $"\n\n{result.Failures.Count} unreadable package(s) will appear in the results.";
+            bool Converts(GameFolderPackage package) => Path.GetExtension(package.SourcePath).ToLowerInvariant() is ".nsz" or ".xcz";
+            var compressed = packages.Where(Converts).ToList();
+            if (compressed.Count > 0)
+            {
+                review += "\n\nManager converts each NSZ or XCZ once and writes a playable NSP directly to USB. Allow space for the expanded NSP. Your original files stay where they are. Existing matching NSPs can be reused.";
+                if (compressed.Any(p => Path.GetFullPath(p.SourcePath).StartsWith(
+                    Path.TrimEndingDirectorySeparator(destination) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
+                    review += "\n\nIf a compressed original is already in the game folder, Manager puts its NSP alongside it. Select the base, updates and DLC you want converted on this PC, then open Manager on your Switch.";
+            }
+            if(packages.Any(p=>p.Games.Any(g=>g.Kind=="Update")))
+                review+="\n\nOlder update-only packages can be removed after the new update is verified. Packages containing a base game or DLC are kept.";
+            review += "\n\n" + FolderRequirements;
+            if (MessageBox.Show(this, review, "Direct Play USB", MessageBoxButtons.OKCancel,
+                MessageBoxIcon.Information) != DialogResult.OK)
+            {
+                stopped = "Cancelled before adding files.";
+                return;
+            }
+
+            status.Text = $"Preparing game folders on {target.Root}…";
+            var meter = Feedback<Activity>(++feedbackId, tick => {
+                if (tick.Total > 0) bar.Report(Math.Min(.99, (double)tick.Done / tick.Total));
+                string rate = tick.MiBPerSecond > 0 ? $" · {tick.MiBPerSecond:0.0} MiB/s" : "";
+                status.Text = $"{tick.Stage} · {Path.GetFileName(tick.Package)}{rate}";
+            });
+            await Task.Run(() => {
+                var writer = new GameFolderWriter(target.Root, ReadPackage, token, target.Check,
+                    prepare: (path, input, ct) => GameFolderPreparation.Open(path, input, keyset, ct));
+                writer.Copy(packages, meter, result);
+            }, token);
+            finished = true;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { stopped = "Adding game files cancelled."; }
+        catch (Exception ex) when (ex is InstallDestinationException || PackageInstallQueue.CanReport(ex))
+        {
+            stopped = "Adding game files stopped. " + PackageInstallQueue.Reason(ex);
+            failed = true;
+        }
+        finally
+        {
+            ++feedbackId;
+            try
+            {
+                var done = result.Copied.Concat(result.Reused).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                for (int i = queue.Count - 1; i >= 0; i--)
+                    if (done.Contains(queue[i])) { queue.RemoveAt(i); list.Items.RemoveAt(i); }
+                string summary = $"Added {result.Copied.Count} · Already in place {result.Reused.Count} · Older updates removed {result.OldUpdatesRemoved} · Failed {result.Failures.Count}";
+                status.Text = stopped == null ? summary : $"{stopped} {summary}";
+                if (finished) bar.Report(1);
+                string folderPaths = string.Join(Environment.NewLine, result.Folders.Distinct(StringComparer.OrdinalIgnoreCase));
+                if (failed || result.Failures.Count > 0 || result.CleanupNotes.Count>0)
+                {
+                    var lines = new List<string> { status.Text };
+                    lines.AddRange(result.CleanupNotes);
+                    lines.AddRange(result.Failures.Select(f => $"{f.Path}\n{f.Stage} · {f.Reason}"));
+                    int remaining = selected.Length - done.Count - result.Failures.Count;
+                    if (remaining > 0) lines.Add($"{remaining} package(s) still waiting in the queue.");
+                    if (done.Count > 0) { lines.Add(FolderNextStep); lines.Add(folderPaths); }
+                    ShowQueueReport("Game folder results", string.Join("\r\n\r\n", lines), save: true);
+                }
+                else if (finished && !closing)
+                {
+                    string report = $"{summary}\r\n\r\n{FolderNextStep}\r\n\r\n{folderPaths}";
+                    if (result.Folders.Count > 6)
+                        ShowQueueReport("Game folders ready", report, save: false);
+                    else
+                        MessageBox.Show(this, report, "Game folders ready", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            }
+            finally
+            {
+                if (!bar.Completed) bar.Clear();
+                active.Dispose(); active = null;
+                LockControls();
+                if (closing) BeginInvoke(Close);
+                else { RefreshDrives(); BindLibrary(true); }
+            }
+        }
+    }
+}

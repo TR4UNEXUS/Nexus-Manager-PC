@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -154,5 +155,40 @@ public sealed class Installer
             return await InstallWithLatestExclusionsAsync(source, sd, backup, preserve, log, p => progress(p with { Percent = 40 + p.Percent * .6 }), cancel, validateTarget);
         }
         finally { try { Directory.Delete(temporary, true); } catch (IOException) { log($"Temporary files could not be removed: {temporary}"); } catch (UnauthorizedAccessException) { log($"Temporary files could not be removed: {temporary}"); } }
+    }
+
+    public async Task<InstallPlan> RunLocalAsync(LocalPack pack, string sd, string backup, IEnumerable<string> preserve,
+        Action<string> log, Action<JobProgress> progress, CancellationToken cancel, Action validateTarget)
+    {
+        if (pack.Restriction != null) throw new InvalidDataException(pack.Restriction);
+        validateTarget();
+        var temporary = Directory.CreateTempSubdirectory("Nexus-HATS-");
+        try
+        {
+            string unpacked = Path.Combine(temporary.FullName, "pack");
+            using (var locked = new FileStream(pack.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                progress(new("Checking local ZIP", 0, true));
+                using (var archive = new ZipArchive(locked, ZipArchiveMode.Read, leaveOpen:true))
+                    if (ArchiveService.LocalInstallRestriction(archive) is string reason)
+                        throw new InvalidDataException(reason);
+                locked.Position = 0;
+                if (locked.Length != pack.Size || Convert.ToHexString(await SHA256.HashDataAsync(locked, cancel)) != pack.Sha256)
+                    throw new IOException("This ZIP changed after you selected it. Choose the file again.");
+                // Keep the selected bytes locked while the shared extractor opens them.
+                ArchiveService.Extract(pack.FilePath, unpacked, p => progress(new("Checking pack", 10 + p * .3, true)), cancel);
+            }
+            var source = InstallPolicy.FindPack(unpacked);
+            if (Paths.Overlap(sd, pack.FilePath))
+                preserve = preserve.Append(Paths.Relative(sd, pack.FilePath));
+            return await InstallWithLatestExclusionsAsync(source, sd, backup, preserve, log,
+                p => progress(p with { Percent = 40 + p.Percent * .6 }), cancel, validateTarget);
+        }
+        finally
+        {
+            try { temporary.Delete(recursive:true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            { log($"Temporary files could not be removed: {temporary.FullName}"); }
+        }
     }
 }

@@ -10,7 +10,7 @@ using ZstdSharp;
 internal static class FormatTests
 {
     static void Check(bool ok){if(!ok)throw new Exception("Package format or staging test failed.");}
-    static byte[] Container(bool hfs,List<(string name,byte[] data)> files){
+    internal static byte[] Container(bool hfs,List<(string name,byte[] data)> files){
         using var table=new MemoryStream();using var names=new MemoryStream();using var entries=new BinaryWriter(table);
         long off=0;
         foreach(var f in files){
@@ -91,6 +91,8 @@ internal static class FormatTests
             Verify(block?"blocks.nsz":"solid.nsz",Container(false,variant));
             Verify(block?"stripped-blocks.nsz":"stripped-solid.nsz",Container(false,variant.Where(f=>!f.Item1.EndsWith(".cert")).ToList()),true);
         }
+        GameFolderMetadataTests.Run(root,path,keys);
+        if (program.data.Length > 0x4000) GameFolderPreparationTests.Run(root,files,keys,XciWithoutCertificate);
         var target=Directory.CreateDirectory(Path.Combine(root,"failed-usb")).FullName;
         var bad=original with {Files=original.Files.Select(f=>f.IsMeta?f with {ExpectedHash=new byte[32]}:f).ToList()};
         try{Installer.Write(target,[bad],new Watch(),default);throw new Exception("Corrupt fixture accepted.");}catch(InvalidDataException){}

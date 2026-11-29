@@ -57,7 +57,7 @@ public static class InstallPolicy
             {
                 var relative = Paths.Relative(source, item);
                 var key = Paths.Key(relative);
-                if (NexusProtection.IsUsbLibraryData(key) || protectedPaths.Any(p => Paths.Under(key, p)))
+                if (NexusProtection.IsConsoleKeyOrTicket(key) || NexusProtection.IsUsbLibraryData(key) || protectedPaths.Any(p => Paths.Under(key, p)))
                 {
                     skipped.Add(relative, "protected card data");
                     continue;

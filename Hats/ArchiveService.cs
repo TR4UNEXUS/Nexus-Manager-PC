@@ -4,13 +4,26 @@ namespace Hats.Core;
 
 public static class ArchiveService
 {
+    public static string? LocalInstallRestriction(ZipArchive archive)
+    {
+        foreach (var entry in archive.Entries)
+        {
+            if (entry.Length == 0) continue;
+            var name = Paths.Key(entry.FullName);
+            if (NexusProtection.IsConsoleKeyOrTicket(name))
+                return "This local ZIP contains console keys or game tickets. It is available to view only.";
+            if (name.Split('/').Contains("pegascape", StringComparer.Ordinal))
+                return "This local ZIP contains legacy exploit payloads. It is available to view only.";
+        }
+        return null;
+    }
+
     public static void Extract(string archive, string destination, Action<double>? progress = null, CancellationToken cancel = default)
     {
         destination = Paths.Root(destination);
         if (Paths.Exists(destination)) throw new IOException("Use an empty, new extraction folder.");
         using var zip = ZipFile.OpenRead(archive);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        long total = 0;
         foreach (var entry in zip.Entries)
         {
             cancel.ThrowIfCancellationRequested();
@@ -19,17 +32,32 @@ public static class ArchiveService
             if (type == 0xA000 || (entry.ExternalAttributes & (int)FileAttributes.ReparsePoint) != 0) throw new InvalidDataException("The ZIP contains a linked path.");
             if (!seen.Add(name)) throw new InvalidDataException($"Duplicate path in ZIP: {name}");
             if (!entry.FullName.EndsWith('/') && !entry.FullName.EndsWith('\\')) files.Add(name);
-            total = checked(total + entry.Length);
         }
         foreach (var name in seen)
         {
             var parts = name.Split('/');
             for (var i = 1; i < parts.Length; i++) if (files.Contains(string.Join('/', parts.Take(i)))) throw new InvalidDataException("The ZIP contains a file/folder conflict.");
         }
-        if (Paths.FreeSpace(destination) < total + 16L * 1048576) throw new IOException("Not enough temporary disk space to unpack HATS.");
+        // HATS packs can start at the ZIP root or one level down in a named folder.
+        var wrappers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in files)
+        {
+            int slash = name.IndexOf('/');
+            if (slash > 0 && name[(slash + 1)..].Equals("atmosphere/package3", StringComparison.OrdinalIgnoreCase))
+                wrappers.Add(name[..slash]);
+        }
+        bool IsCardData(string name)
+        {
+            if (NexusProtection.IsCardData(name)) return true;
+            int slash = name.IndexOf('/');
+            return slash > 0 && wrappers.Contains(name[..slash]) && NexusProtection.IsCardData(name[(slash + 1)..]);
+        }
+        var entries = zip.Entries.Where(entry => !IsCardData(Paths.Key(entry.FullName))).ToArray();
+        long total = entries.Sum(entry => entry.Length);
+        if (Paths.FreeSpace(destination) - 16L * 1048576 < total) throw new IOException("Not enough temporary disk space to unpack HATS.");
         Directory.CreateDirectory(destination); long done = 0;
         var buffer = new byte[1048576];
-        foreach (var entry in zip.Entries)
+        foreach (var entry in entries)
         {
             cancel.ThrowIfCancellationRequested(); var name = entry.FullName.Replace('\\', '/').TrimEnd('/'); var target = Paths.Checked(destination, name);
             if (!files.Contains(name)) { Directory.CreateDirectory(target); continue; }

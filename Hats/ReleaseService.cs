@@ -7,7 +7,7 @@ namespace Hats.Core;
 
 public sealed record PackAsset(long Id, string Name, string Url, long Size, string? Digest, string UpdatedAt)
 {
-    public override string ToString() => $"{Name}  ·  {Size / 1048576d:N0} MB";
+    public override string ToString() => $"{PackNames.FromFile(Name)}  ·  {Size / 1048576d:N1} MiB";
 }
 public sealed record HatsRelease(long Id, string Title, string Tag, string Url, string PublishedAt, PackAsset[] Assets);
 public sealed class ReleaseChangedException() : IOException("The release or selected download has changed. Refresh releases and choose a pack again.");

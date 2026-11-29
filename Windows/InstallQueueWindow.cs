@@ -100,6 +100,7 @@ partial class LibraryWindow
             var review = string.Join("\n", details.Take(10));
             if (details.Count > 10) review += $"\n… and {details.Count - 10} more";
             if (compress) review += "\n\nCompression merges the selected update into the base. Keep your original packages. Compressed games require compatible Switch software (12.0.0 or newer) and signature patches. Remove any separate copy or update for this game from the Switch before importing.";
+            if (!compress && ready.Any(p=>p.Games.Any(g=>g.Kind=="Update")))review+="\n\nAfter checking the new update, Manager removes older versions of the same update on this drive.";
             if (missing > 0) review += $"\n\n{missing} permission(s) have no usable ticket and certificate in these packages. The Switch needs the matching permission to launch them.";
             if (batch.Failures.Count > 0) review += $"\n\n{batch.Failures.Count} package(s) could not be prepared. Details will be shown at the end.";
             if (MessageBox.Show(this, $"Prepare {ready.Count} package(s) on {target!.Root} {target.Label}?\n\n{Requirements}\n\n{review}",
@@ -139,7 +140,7 @@ partial class LibraryWindow
                     bar.Report(start + span * a.Done / Math.Max(1d, a.Total));
                     status.Text = $"{position} · {a.Package} · {a.Stage} · {a.MiBPerSecond:0.0} MiB/s";
                 });
-                await Task.Run(() => Installer.Write(target.Root, writes, progress, token, target.Check, checkLibrary), token);
+                await Task.Run(() => Installer.Write(target.Root, writes, progress, token, target.Check, checkLibrary, RememberedKeys.Current.Open(keyPath)), token);
             }, target.Check, token);
             finished = true;
         }

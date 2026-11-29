@@ -5,8 +5,22 @@ namespace Hats.Core;
 
 public static class NexusProtection
 {
-    public static readonly string[] MandatoryPaths = ["Nintendo", "emuMMC", "atmosphere/usb_content", "atmosphere/usb_badges",
-        "atmosphere/usb_content-repair.pending", "config/nexusmanager", "config/nexus-manager"];
+    public static readonly string[] MandatoryPaths = [
+        "Nintendo", "emuMMC", "backup", "backups", "atmosphere/usb_content", "atmosphere/usb_badges",
+        "atmosphere/usb_content-repair.pending", "config/nexusmanager", "config/nexus-manager",
+        "atmosphere/automatic_backups", "atmosphere/crash_reports", "atmosphere/erpt_reports",
+        "atmosphere/fatal_reports", "atmosphere/dumps", "atmosphere/logs",
+        "config/sys-ftpd", "config/sys-ftpd-light", "config/sys-ftpd-10k", "config/ftpsrv",
+        "switch/ftpsrv/config.ini", "switch/ftpd/config.ini",
+        "switch/nexusmanager/nexus.log", "switch/nexusmanager/startup-debug", "switch/nexusmanager/problem-reports",
+        "switch/nexusmanager/recovery-reports", "switch/nexusmanager/updates"
+    ];
+
+    internal static bool IsConsoleKeyOrTicket(string path) =>
+        path.EndsWith(".keys", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".tik", StringComparison.OrdinalIgnoreCase);
+
+    internal static bool IsCardData(string path) =>
+        IsConsoleKeyOrTicket(path) || IsUsbLibraryData(path) || MandatoryPaths.Any(root => Paths.Under(path, root));
     // Repair/recovery snapshots are siblings of the live index directory. These
     // namespaces belong to the current card, including incomplete transactions.
     public static bool IsUsbLibraryData(string path)

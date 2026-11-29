@@ -133,7 +133,7 @@ public static class Packages
     internal static int TicketBodyOffset(ReadOnlySpan<byte> ticket) =>
         U32(ticket) switch {65536 or 65539=>0x240,65537 or 65540=>0x140,65538 or 65541=>0x80,65542=>0x40,_=>-1};
 
-    internal static Manifest ReadManifest(Nca nca,bool homebrewOwnership=false)
+    internal static Manifest ReadManifest(Nca nca,bool homebrewOwnership=false,bool allowEditedNsp=false)
     {
         using var section=nca.OpenStorage(0,IntegrityCheckLevel.ErrorOnInvalid);
         using var index=section.AsStream(FileAccess.Read,true);
@@ -162,7 +162,7 @@ public static class Packages
         {
             var c=b.AsSpan(first+i*56,56);var contentId=Hex(c.Slice(32,16));
             var hash=c[..32].ToArray();long size=U32(c[48..])|((long)c[52]<<32);
-            Require(hash.AsSpan(0,16).SequenceEqual(c.Slice(32,16)) && size>=0xc00 &&
+            Require((allowEditedNsp || hash.AsSpan(0,16).SequenceEqual(c.Slice(32,16))) && size>=0xc00 &&
                 c[54] is >=1 and <=6 && contentId!=new string('0',32) && seen.Add(contentId),"Invalid or duplicate manifest content reference.");
             refs.Add(new(contentId,size,hash,c[54]));
         }
@@ -174,6 +174,12 @@ public static class Packages
     public static Package Inspect(string path, KeySet keys, CancellationToken cancel)
     {
         using var stream=File.OpenRead(path);
+        return Inspect(path, stream, keys, cancel, null);
+    }
+
+    internal static Package Inspect(string path, Stream stream, KeySet keys, CancellationToken cancel,
+                                    List<Manifest>? folderManifests, bool allowEditedNsp = false)
+    {
         var parts=System.IO.Path.GetExtension(path).ToLowerInvariant() is ".xci" or ".xcz"?Cartridge(stream):Directory(stream);
         using var storage=new StreamStorage(stream,true);
         Dictionary<string,Content> entries=new(StringComparer.Ordinal);
@@ -190,6 +196,9 @@ public static class Packages
             var nca=new Nca(keys,slice);var header=nca.Header;
             Require(compressed?header.NcaSize>=0x4000 && part.Size>=0x4010:header.NcaSize==part.Size,"An NCA is truncated or has the wrong size.");
             bool meta=header.ContentType==NcaContentType.Meta;
+            if(folderManifests!=null && meta)
+                Require(part.Name.Equals(id+(compressed?".cnmt.ncz":".cnmt.nca"),StringComparison.OrdinalIgnoreCase),
+                    "The game metadata has a filename Switch Manager cannot discover. Use the original game package.");
             var rights=header.HasRightsId?Hex(header.RightsId):"";
             var logical=compressed?part with {Size=header.NcaSize,StoredSize=part.Size}:part;
             entries.Add(id,new(logical,id,meta,null,rights));
@@ -200,9 +209,20 @@ public static class Packages
                 using var bytes=new MemoryStream((int)logical.Size);
                 Ncz.Decode(stream,logical,(b,n)=>bytes.Write(b,0,n),cancel);
                 bytes.Position=0;using var decoded=new StreamStorage(bytes,true);
+                if(folderManifests!=null){
+                    CheckMetadataId(bytes,id,cancel);
+                    bytes.Position=0;
+                }
                 manifest=ReadManifest(new Nca(keys,decoded));
-            }else manifest=ReadManifest(nca);
+            }else{
+                if(folderManifests!=null && !allowEditedNsp){
+                    using var metadataStream=slice.AsStream(FileAccess.Read,true);
+                    CheckMetadataId(metadataStream,id,cancel);
+                }
+                manifest=ReadManifest(nca,allowEditedNsp:allowEditedNsp);
+            }
             games.Add(manifest.Game);
+            folderManifests?.Add(manifest);
             foreach(var content in manifest.InstalledContent)
             {
                 if(references.TryGetValue(content.Id,out var old))Require(content.Size==old.Size && old.Hash.SequenceEqual(content.Hash),"Conflicting content manifests.");
@@ -226,5 +246,17 @@ public static class Packages
             else missing.Add(id);
         }
         return new(path,games,files,tickets,missing.ToArray());
+    }
+
+    static void CheckMetadataId(Stream data,string id,CancellationToken cancel)
+    {
+        using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer=new byte[64*1024];
+        int read;
+        while((read=data.Read(buffer))>0){
+            cancel.ThrowIfCancellationRequested();
+            hash.AppendData(buffer,0,read);
+        }
+        Require(Hex(hash.GetHashAndReset().AsSpan(0,16))==id,"The package's game metadata does not match its content ID.");
     }
 }

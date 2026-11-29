@@ -58,10 +58,12 @@ partial class LibraryWindow:Form
     readonly ListView list=new NexusTable{View=View.Details,Dock=DockStyle.Fill,FullRowSelect=true,ShowItemToolTips=true,MultiSelect=true,BorderStyle=BorderStyle.None,HideSelection=false};
     readonly OperationProgressBar bar=new();
     readonly UsbLibraryPane library=new();
-    readonly TableLayoutPanel install=new(){Dock=DockStyle.Fill,ColumnCount=1,RowCount=5};
+    readonly TableLayoutPanel install=new(){Dock=DockStyle.Fill,ColumnCount=1,RowCount=6};
     readonly System.Windows.Forms.Timer detector=new(){Interval=4000};
     readonly List<Button> inputs=[];
     readonly Button go,stop,removeQueued,scanSavings;
+    readonly RadioButton normalInstall=new(){Text="Install to USB",AutoSize=true,Checked=true};
+    readonly RadioButton gameFolders=new(){Text="Direct Play USB",AutoSize=true};
     readonly CheckBox compressInstall=new(){Text="Compress before installing",AutoSize=true,Margin=new Padding(12,8,3,3)};
     readonly WorkspaceTab libraryTab,installTab,hatsTab,formatTab;
     readonly WorkspaceEmpty queueEmpty=new(WorkspaceIcon.Install);
@@ -147,20 +149,27 @@ partial class LibraryWindow:Form
         formatTab=Tab("USB &Formatter",WorkspaceIcon.Formatter,Page.Formatter);
         grid.Controls.Add(tabs,0,1);
         var pages=new Panel{Dock=DockStyle.Fill};pages.Controls.AddRange([install,library,hats,formatter]);grid.Controls.Add(pages,0,3);
-        install.Padding=new Padding(8);install.RowStyles.Add(new RowStyle(SizeType.AutoSize));install.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        install.Padding=new Padding(8);install.RowStyles.Add(new RowStyle(SizeType.AutoSize));install.RowStyles.Add(new RowStyle(SizeType.AutoSize));install.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         install.RowStyles.Add(new RowStyle(SizeType.Absolute,Math.Max(32,Font.Height+12)));install.RowStyles.Add(new RowStyle(SizeType.Absolute,26));install.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var modes=Row();modes.AutoSize=true;modes.AccessibleName="How to add games";modes.Padding=new Padding(2,0,0,6);
+        modes.Controls.Add(normalInstall);modes.Controls.Add(gameFolders);install.Controls.Add(modes,0,0);
         var queueRow=Row();queueRow.AutoSize=true;queueRow.Controls.Add(Btn("Add game packages…",PickFiles));queueRow.Controls.Add(Btn("Add folder…",PickFolder));removeQueued=Btn("Remove selected",Remove);queueRow.Controls.Add(removeQueued);
-        scanSavings=Btn("Scan savings",async()=>await Run(scanOnly:true));queueRow.Controls.Add(scanSavings);install.Controls.Add(queueRow,0,0);
+        scanSavings=Btn("Scan savings",async()=>await Run(scanOnly:true));queueRow.Controls.Add(scanSavings);install.Controls.Add(queueRow,0,1);
         list.SelectedIndexChanged+=(_,_)=>Ready();
         list.Columns.Add("Install queue",LogicalToDeviceUnits(460));list.Columns.Add("Package size",LogicalToDeviceUnits(120));
         var queuePanel=new Panel{Dock=DockStyle.Fill};queuePanel.Controls.Add(list);queuePanel.Controls.Add(queueEmpty);
         queueEmpty.SetMessage("Drop packages or folders here","Add NSP, NSX, NSZ, XCI or XCZ files to your install queue.");
-        install.Controls.Add(queuePanel,0,1);
+        install.Controls.Add(queuePanel,0,2);
         list.Resize+=(_,_)=>list.Columns[0].Width=Math.Max(180,list.ClientSize.Width-list.Columns[1].Width);
-        status.Text="";install.Controls.Add(status,0,2);install.Controls.Add(bar,0,3);
-        var actions=Row();actions.AutoSize=true;actions.Padding=new Padding(0,5,0,0);go=Btn("Review and install",async()=>await Run());
-        stop=Btn("Cancel",()=>{active?.Cancel();discovery?.Cancel();});stop.Enabled=false;actions.Controls.Add(go);actions.Controls.Add(stop);install.Controls.Add(actions,0,4);
+        status.Text="";install.Controls.Add(status,0,3);install.Controls.Add(bar,0,4);
+        var actions=Row();actions.AutoSize=true;actions.Padding=new Padding(0,5,0,0);go=Btn("Review and install",async()=>{
+            if(gameFolders.Checked)await RunGameFolders();else await Run();
+        });
+        stop=Btn("Cancel",()=>{active?.Cancel();discovery?.Cancel();});stop.Enabled=false;actions.Controls.Add(go);actions.Controls.Add(stop);install.Controls.Add(actions,0,5);
         actions.Controls.Add(compressInstall);
+        gameFolders.CheckedChanged+=(_,_)=>{
+            bar.Clear();status.Text="";UpdateInstallMode();Ready();
+        };
         requirements.ForeColor=NexusTheme.Enabled?NexusTheme.Secondary:SystemColors.ControlText;grid.Controls.Add(requirements,0,4);
         keys=RememberedKeys.Current.Restore();
         keysLabel.Text=keys==null?"Choose once to load your library":"prod.keys remembered on this PC";
@@ -205,6 +214,7 @@ partial class LibraryWindow:Form
     void ShowPage(Page choice){
         if(choice!=page && (active!=null||library.IsWriting||ToolBusy||discovery!=null))return;
         page=choice;
+        UpdateInstallMode();
         settings.Visible=requirements.Visible=page is Page.Library or Page.Install;
         library.Visible=page==Page.Library;install.Visible=page==Page.Install;
         hats.Visible=page==Page.Hats;formatter.Visible=page==Page.Formatter;
@@ -255,6 +265,7 @@ partial class LibraryWindow:Form
     void LockControls(){
         bool idle=CanQueue&&discovery==null;
         foreach(var b in inputs)b.Enabled=idle;
+        normalInstall.Enabled=gameFolders.Enabled=idle;
         compressInstall.Enabled=idle;drives.Enabled=idle;menu.Enabled=idle;stop.Enabled=active!=null||discovery!=null;Ready();
     }
     const string SupportMessage = "If Nexus has been useful to you, consider buying me a coffee. Your support gives me more time to build new features and test fixes. Thanks for supporting my work!";
@@ -307,7 +318,10 @@ partial class LibraryWindow:Form
     }
     async void PickFiles()
     {
-        using var picker=new OpenFileDialog{Filter="Switch game packages|*.nsp;*.nsx;*.nsz;*.xci;*.xcz",Multiselect=true};
+        string filter = gameFolders.Checked
+            ? "Game folder packages (NSP, NSZ, XCI, XCZ)|*.nsp;*.nsz;*.xci;*.xcz"
+            : "Switch game packages|*.nsp;*.nsx;*.nsz;*.xci;*.xcz";
+        using var picker=new OpenFileDialog{Filter=filter,Multiselect=true};
         if(picker.ShowDialog(this)==DialogResult.OK)await AddAsync(picker.FileNames);
     }
     async void PickFolder()

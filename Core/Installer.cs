@@ -28,7 +28,7 @@ public static class Installer
         return path;
     }
 
-    public static Outcome Write(string root,IReadOnlyList<Package> packages,IProgress<Activity> progress,CancellationToken token,Action? checkVolume=null,Action? checkLibrary=null)
+    public static Outcome Write(string root,IReadOnlyList<Package> packages,IProgress<Activity> progress,CancellationToken token,Action? checkVolume=null,Action? checkLibrary=null,LibHac.Common.Keys.KeySet? updateKeys=null)
     {
         checkVolume?.Invoke();
         root=Path.GetFullPath(root);
@@ -161,6 +161,7 @@ public static class Installer
                     }catch(IOException){}catch(UnauthorizedAccessException){}
                 }
             }
+            if(updateKeys!=null)CompressedReplacement.RemoveOldUpdates(root,updateKeys,packages.SelectMany(p=>p.Games),token,checkVolume??(()=>{}));
             checkVolume?.Invoke();Start("Ready for Switch");return new(written,reused,tickets,missing);
         }
         catch(Exception error){

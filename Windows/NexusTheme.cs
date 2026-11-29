@@ -65,6 +65,7 @@ internal static class NexusTheme
 
 sealed class WorkspaceCommand:Button
 {
+    public bool GreenAction { get; set; }
     bool hovering, pressed;
     protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);hovering=true;Invalidate();}
     protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hovering=pressed=false;Invalidate();}
@@ -76,8 +77,11 @@ sealed class WorkspaceCommand:Button
         g.Clear(Parent?.BackColor??NexusTheme.Background);
         float scale=DeviceDpi/96f;
         using var path=WorkspaceArt.Rounded(new(1,1,Width-3,Height-3),6*scale);
-        using var fill=new SolidBrush(!Enabled?NexusTheme.Surface:pressed?NexusTheme.Selection:hovering?NexusTheme.Alternate:NexusTheme.Header);
-        using var edge=new Pen(Enabled&&hovering?NexusTheme.Accent:NexusTheme.Edge);
+        var fillColor = GreenAction && Enabled
+            ? (pressed ? Color.FromArgb(11, 85, 59) : hovering ? Color.FromArgb(17, 123, 80) : Color.FromArgb(13, 103, 69))
+            : !Enabled ? NexusTheme.Surface : pressed ? NexusTheme.Selection : hovering ? NexusTheme.Alternate : NexusTheme.Header;
+        using var fill=new SolidBrush(fillColor);
+        using var edge=new Pen(GreenAction && Enabled ? Color.FromArgb(70, 209, 148) : Enabled&&hovering?NexusTheme.Accent:NexusTheme.Edge);
         g.FillPath(fill,path);g.DrawPath(edge,path);
         TextRenderer.DrawText(g,Text,Font,ClientRectangle,Enabled?NexusTheme.Text:NexusTheme.Secondary,
             TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter|TextFormatFlags.SingleLine|

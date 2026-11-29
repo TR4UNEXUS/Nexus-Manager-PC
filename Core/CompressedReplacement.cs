@@ -63,6 +63,66 @@ public static class CompressedReplacement
         }
     }
 
+    // A .sync is consumed by Switch Manager 0.2.55. It contains only title
+    // metadata and content IDs; game permissions still come from the package.
+    internal static byte[] ImportTicket(Family before,Family after) {
+        var old=Library.Receipt(before);
+        using var body=new MemoryStream();
+        using(var w=new BinaryWriter(body,System.Text.Encoding.UTF8,true)){
+            w.Write("NXL1"u8);w.Write(old.Length);w.Write(old);w.Write(Library.Receipt(after));
+        }
+        byte[] bytes=body.ToArray();
+        return bytes.Concat(SHA256.HashData(bytes)).ToArray();
+    }
+
+    internal static void PostImport(string root,byte[] receipt,Action check) {
+        bool library=receipt.AsSpan(0,4).SequenceEqual("NXL1"u8);
+        string name=Packages.Hex(receipt.AsSpan(receipt.Length-32,16))+(library?".sync":".swap");
+        string sync=At(root,Parent+"removals/"+name);
+        Directory.CreateDirectory(Path.GetDirectoryName(sync)!);check();
+        if(!File.Exists(sync)){
+            string temp=At(root,Parent+"removals/"+name+".partial");
+            File.Delete(temp);WriteNew(temp,receipt);check();File.Move(temp,sync,false);
+        }
+        check();
+        Require(new FileInfo(sync).Length==receipt.Length && File.ReadAllBytes(sync).AsSpan().SequenceEqual(receipt),
+            "Could not confirm the Switch import record. Reconnect the drive to finish recovery.");
+    }
+
+    internal static int RemoveOldUpdates(string root,KeySet keys,IEnumerable<Game> incoming,CancellationToken token,Action check) {
+        var updates=incoming.Where(g=>g.Kind=="Update").GroupBy(g=>g.FamilyId).ToArray();
+        if(updates.Length==0)return 0;
+        var library=Library.Scan(root,keys,token,readControls:false);
+        int removed=0;
+        foreach(var family in updates) {
+            var before=library.Games.SingleOrDefault(g=>g.Id==family.Key);
+            if(before==null)continue;
+            var obsolete=before.Members.Where(m=>m.Metadata.Type==0x81 && family.Any(g=>g.Id==m.Metadata.Game.Id &&
+                g.Version>m.Metadata.Game.Version && before.Members.Any(f=>f.Metadata.Game==g && f.Issues.Count==0))).ToList();
+            if(obsolete.Count==0)continue;
+            Require(library.Unidentified==0 && before.Complete,"The new update is on USB. Older files were kept because some content could not be identified.");
+            var after=before with {Members=before.Members.Except(obsolete).ToList()};
+            var keep=library.Games.SelectMany(g=>g.Id==before.Id?after.Members:g.Members)
+                .SelectMany(m=>m.Metadata.References.Select(c=>c.Id).Prepend(m.MetaId)).ToHashSet();
+            var retire=obsolete.SelectMany(m=>m.Metadata.InstalledContent.Select(c=>c.Id).Prepend(m.MetaId))
+                .Distinct().Where(id=>!keep.Contains(id)).ToList();
+            var stage=At(root,Stage);
+            check();Directory.CreateDirectory(stage);
+            try {
+                WriteNew(At(root,Stage+"/receipt"),ImportTicket(before,after));
+                Directory.CreateDirectory(At(root,Stage+"/held"));
+                foreach(string id in retire){
+                    token.ThrowIfCancellationRequested();check();VerifyId(Content(root,id),id);
+                    File.Move(Content(root,id),At(root,Stage+"/held/"+id),false);
+                }
+                token.ThrowIfCancellationRequested();check();Directory.Move(stage,At(root,Ready));
+                Finish(root,check);
+            }catch {check();if(Directory.Exists(stage))Recover(root,check);throw;}
+            removed+=obsolete.Count;
+        }
+        return removed;
+    }
+
     static void WriteNew(string path,byte[] data){
         using var file=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None);
         file.Write(data);file.Flush(true);
@@ -157,9 +217,14 @@ public static class CompressedReplacement
         string receiptPath=At(root,Ready+"/receipt");
         Require(new FileInfo(receiptPath).Length is >=136 and <=8388656,"Invalid replacement receipt.");
         var receipt=File.ReadAllBytes(receiptPath);var digest=SHA256.HashData(receipt.AsSpan(0,receipt.Length-32));
-        Require(receipt.AsSpan(0,4).SequenceEqual("NXS1"u8)&&digest.AsSpan().SequenceEqual(receipt.AsSpan(receipt.Length-32)),"Replacement receipt checksum failed.");
+        bool library=receipt.AsSpan(0,4).SequenceEqual("NXL1"u8);
+        Require((library||receipt.AsSpan(0,4).SequenceEqual("NXS1"u8))&&digest.AsSpan().SequenceEqual(receipt.AsSpan(receipt.Length-32)),"Replacement receipt checksum failed.");
         var ids=PublicationOrder(receipt);
         var ready=At(root,Ready);
+        if(library){
+            foreach(string id in ids){check();Require(File.Exists(Content(root,id)),"A file from the updated game is missing. Reconnect the original drive.");}
+            PostImport(root,receipt,check);Directory.Move(ready,At(root,Done));Clear(root,Done,check);return;
+        }
         foreach(string id in ids){
             check();var src=Content(ready,id);var dest=Content(root,id);
             if(File.Exists(dest))VerifyId(dest,id);
