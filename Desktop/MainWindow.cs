@@ -47,7 +47,7 @@ internal sealed partial class MainWindow : Window
             if(!busy && !smoke && !MountedPaths().SequenceEqual(mounted)){
                 await Run(async()=>{await FindVolumes();if(targets.SelectedItem!=null && File.Exists(RememberedKeys.Current.Location))await RefreshLibrary();});return;
             }
-            if(!smoke && !busy && link==null && WifiTrust.Load()!=null && DateTime.UtcNow>=nextReconnect){
+            if(!smoke && !busy && link==null && snapshot==null && WifiTrust.Load()!=null && DateTime.UtcNow>=nextReconnect){
                 nextReconnect=DateTime.UtcNow.AddSeconds(15);await Run(Connect);
             }
         };if(!smoke)pulse.Start();Closed+=(_,_)=>pulse.Stop();
@@ -198,6 +198,8 @@ internal sealed partial class MainWindow : Window
     async Task MakeImport()
     {
         var v=Target;var selected=library.SelectedItems!.Cast<Family>().ToList();if(selected.Count==0)throw new IOException("Select one or more games.");var k=RememberedKeys.Current.Open(KeyFile);
+        if(selected.Where(g=>g.DirectFolder!=null).GroupBy(g=>g.Id).Any(g=>g.Count()>1))
+            throw new IOException("Select one Direct Play folder per game.");
         var report=await Task.Run(()=>Library.CreateImports(v.Root,selected,k,Token,v.Check));
         status.Text=report.Errors.Count>0?string.Join("\n",report.Errors):$"{report.Ready} imports ready. Open Manager on your Switch with the drive connected.";
     }

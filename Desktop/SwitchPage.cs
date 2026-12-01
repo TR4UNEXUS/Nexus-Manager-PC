@@ -24,11 +24,22 @@ internal sealed partial class MainWindow
         remote.DoubleTapped+=async (_,_)=>{if(remote.SelectedItem is RemoteFile { Folder:true } sub)await Run(async()=>{directory.Add(SwitchFolders.Part(sub.Name));await ShowRemote();});};
         return Page(Stack(
             Row(Button("Find Switch",FindSwitch),devices,code,Button("Pair / connect",Connect),Button("Forget",Forget)),
-            Row(ftp,Button("Connect FTP",async()=>{await ReadRemote(new SwitchFtp(ftp.Text??""));}),Button("USB cable…",OpenCable)),
+            Row(ftp,Button("Connect FTP",async()=>{await ReadRemote(new SwitchFtp(ftp.Text??""));}),Button("USB cable…",OpenCable),Button("Open saved library…",OpenMap)),
             Row(category,Button("Refresh",async()=>await ReadRemote(Connection)),Button("Up",async()=>{if(directory.Count>0)directory.RemoveAt(directory.Count-1);await ShowRemote();})),
             Row(Button("Install to USB…",SendInstall),Button("Direct Play…",SendDirect),Button("Send NRO folder…",SendPort),Button("Remove…",RemoveRemote))),remote);
     }
     ISwitchConnection Connection=>link??throw new IOException("Connect to your Switch first.");
+    async Task OpenMap()
+    {
+        if (await Folder("Choose the root of the Nexus USB drive") is not string root) return;
+        var rows = await Task.Run(() => ConsoleLibrary.MountedMap(root), Token);
+        link = null;
+        snapshot = new ConsoleLibrary("", rows, []);
+        directory.Clear();
+        category.SelectedIndex = 0;
+        await ShowRemote();
+        status.Text = $"Saved USB library · {rows.Count} games";
+    }
     async Task FindSwitch()
     {
         var list=await PairedSwitch.Discover(WifiTrust.Load()?.Address,Token);
@@ -63,7 +74,7 @@ internal sealed partial class MainWindow
     async Task ReadRemote(ISwitchConnection client)
     {
         var next=ConsoleLibrary.Parse(await client.Library());var art=next.Rows.Select(x=>x.ArtworkKey).Where(x=>x.Length>0).ToHashSet();
-        for(int i=0;i<next.ArtworkPages;i++){Token.ThrowIfCancellationRequested();try{next.ReadArtworkPage(await client.Library($"icons-{i:D4}.tsv"),art);}catch(IOException){break;}}
+        for(int i=0;i<next.ArtworkPages;i++){Token.ThrowIfCancellationRequested();try{next.ReadArtworkPage(await client.Library($"icons-{i:D4}.tsv"),art);}catch(Exception e) when(e is IOException or InvalidDataException or UnauthorizedAccessException or System.Net.WebException or System.Net.Sockets.SocketException){ next.Notices.Add("Some artwork could not be loaded.");break;}}
         link=client;snapshot=next;directory.Clear();await ShowRemote();
     }
     async Task ShowRemote()
@@ -77,12 +88,20 @@ internal sealed partial class MainWindow
         remote.ItemTemplate=new FuncDataTemplate<ConsoleLibraryRow>((row,_)=>{
             if(row==null)return null;
             var image=new Image{Width=36,Height=36};
-            if(snapshot?.Artwork.TryGetValue(row.ArtworkKey,out var bytes)==true)AttachArtwork(image,bytes);
-            return Row(image,Stack(new TextBlock{Text=row.Name,FontWeight=FontWeight.Bold},Hint($"{row.Location}   {row.Detail}")));
+            string artwork = row.ArtworkKey;
+            if (snapshot!.IsNroShortcut(row) && !snapshot.Artwork.ContainsKey(artwork))
+                artwork = snapshot.NroShortcuts[row.Detail];
+            if(snapshot.Artwork.TryGetValue(artwork,out var bytes))AttachArtwork(image,bytes);
+            return Row(image,Stack(new TextBlock{Text=row.Name,FontWeight=FontWeight.Bold},Hint($"{LocationLabel(row.Location)}   {row.Detail}" + (row.Bytes > 0 ? "   ·   " + Size(row.Bytes) : ""))));
         });
-        var rows=snapshot.Rows.Where(x=>category.SelectedIndex switch{0=>x.Kind is "game" or "registeredGame" && !snapshot.IsNroShortcut(x),1=>x.Kind is "nro" or "port",2=>x.Kind=="ticket",_=>false}).ToArray();
+        var rows=snapshot.Rows.Where(x=>category.SelectedIndex switch{0=>(x.Kind is "game" or "mapped" or "registeredGame") && !snapshot.IsNroShortcut(x),1=>(x.Kind is "nro" or "port") || snapshot.IsNroShortcut(x),2=>x.Kind=="ticket",_=>false}).OrderByDescending(x=>x.Bytes).ThenBy(x=>x.Name,StringComparer.CurrentCultureIgnoreCase).ToArray();
         remote.ItemsSource=rows;status.Text=$"{rows.Length} items. "+string.Join(" ",snapshot.Notices.Take(2));
     }
+    static string LocationLabel(string label) => label switch
+    {
+        "used" => "In use", "unused" => "Unused", "uncertain" => "Usage unknown",
+        "registered" => "Title registered", "HOME" => "Location unknown", "Internal" => "Internal storage", _ => label
+    };
     IProgress<UploadSample> UploadMeter(string name,long size)=>new Progress<UploadSample>(s=>{
         bar.Value=size>0?Math.Clamp(100d*s.Bytes/size,0,100):0;
         status.Text=$"{name}  ·  {bar.Value:0}%  ·  {s.BytesPerSecond/1048576d:0.0} MiB/s";

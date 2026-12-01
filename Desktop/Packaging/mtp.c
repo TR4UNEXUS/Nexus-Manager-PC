@@ -17,6 +17,13 @@ static LIBMTP_file_t *lookup(LIBMTP_mtpdevice_t *d,uint32_t storage,uint32_t par
         if(f->filename && !strcmp(f->filename,name))return f;
     stop("An item on the Switch could not be found.");return NULL;
 }
+static int sent(const uint64_t bytes, const uint64_t total, const void *context) {
+    (void)total;
+    (void)context;
+    printf("%" PRIu64 "\n", bytes);
+    fflush(stdout);
+    return 0;
+}
 int main(int argc,char **argv) {
     if(argc==2 && !strcmp(argv[1],"--self-test")) { LIBMTP_Init(); return LIBMTP_Get_Filetype_Description(LIBMTP_FILETYPE_FOLDER) ? 0 : 1; }
     if(argc<4)return 2;
@@ -53,7 +60,7 @@ int main(int argc,char **argv) {
             struct stat st;if(stat(argv[4],&st) || !S_ISREG(st.st_mode))return 2;
             LIBMTP_file_t *f=LIBMTP_new_file_t();if(!f)return 1;
             f->storage_id=storage;f->parent_id=parent==LIBMTP_FILES_AND_FOLDERS_ROOT?0:parent;f->filename=strdup(path);f->filesize=st.st_size;f->filetype=LIBMTP_FILETYPE_UNKNOWN;
-            if(LIBMTP_Send_File_From_File(d,argv[4],f,NULL,NULL))stop("Switch did not accept this transfer.");
+            if(LIBMTP_Send_File_From_File(d,argv[4],f,sent,NULL))stop("Switch did not accept this transfer.");
             LIBMTP_destroy_file_t(f);
         }else return 2;
     }else return 2;
