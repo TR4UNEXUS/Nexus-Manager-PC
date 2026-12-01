@@ -8,11 +8,11 @@ using Path = System.IO.Path;
 
 namespace Nexus.Pc;
 
-// Each compressed package becomes its own NSP. Updates and DLC can therefore
+// Each compressed package becomes a playable NSP or XCI. Updates and DLC can
 // be added to a game folder without rewriting its existing base game.
 public sealed class GameFolderPreparation
 {
-    sealed record Member(string Name, Part Data, string? Id, byte[]? ExpectedHash);
+    sealed record Member(string Name, Part Data, string? Id, byte[]? ExpectedHash, bool CheckFilename);
     readonly List<Member> members;
     readonly byte[] header;
     byte[]? writtenHash;
@@ -20,11 +20,14 @@ public sealed class GameFolderPreparation
     const long Prefix = 0x4000;
     public long Length { get; }
 
-    GameFolderPreparation(List<Member> entries)
+    readonly bool cartridge;
+    public string OutputExtension => cartridge?".xci":".nsp";
+    GameFolderPreparation(List<Member> entries,Stream source,bool cartridge)
     {
         members = entries;
-        header = MakeHeader(entries);
-        Length = checked(header.Length + entries.Sum(entry => entry.Data.Size));
+        this.cartridge=cartridge;
+        header = cartridge ? DirectPlayXci.Header(source,entries.Select(e=>(e.Name,e.Data)).ToList()) : MakeHeader(entries);
+        Length = checked(header.Length + entries.Sum(entry => checked(entry.Data.Size+(cartridge?DirectPlayXci.Padding(entry.Data.Size):0))));
     }
 
     static void Require(bool valid, string message)
@@ -32,12 +35,12 @@ public sealed class GameFolderPreparation
         if (!valid) throw new InvalidDataException(message);
     }
 
-    public static GameFolderPreparation? Open(string path, Stream input, KeySet keys, CancellationToken token)
+    public static GameFolderPreparation? Open(string path, Stream input, KeySet keys, CancellationToken token, bool cartridgeOutput=true)
     {
         token.ThrowIfCancellationRequested();
         var extension = Path.GetExtension(path).ToLowerInvariant();
-        var entries = extension is ".xci" or ".xcz"
-            ? Packages.Cartridge(input) : Packages.Directory(input);
+        var entries = Packages.PackageDirectory(path,input);
+        if (extension == ".xci") return null;
         if (extension is not (".nsz" or ".xcz") &&
             !entries.Any(entry => entry.Name.EndsWith(".ncz", StringComparison.OrdinalIgnoreCase)))
             return null;
@@ -45,7 +48,8 @@ public sealed class GameFolderPreparation
 
         // Read signed-size fields and CNMT content hashes from the same locked
         // source that supplies the bytes. Read only game data from an XCI's secure partition.
-        var package = Packages.Inspect(path, input, keys, token, []);
+        bool nsz=extension==".nsz";
+        var package = Packages.Inspect(path, input, keys, token, [], allowEditedNsp:nsz);
         var contents = package.Files.ToDictionary(file => file.Id, StringComparer.OrdinalIgnoreCase);
         var output = new List<Member>(entries.Count);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -56,6 +60,7 @@ public sealed class GameFolderPreparation
             string name = entry.Name;
             string? id = null;
             byte[]? expected = null;
+            bool checkFilename=true;
             var data = entry;
             if (memberExtension is ".ncz" or ".nca")
             {
@@ -68,12 +73,28 @@ public sealed class GameFolderPreparation
                 Require(compressed ? size >= Prefix : size == entry.Size, "The game content size disagrees with its header.");
                 data = compressed ? entry with { Size = size, StoredSize = entry.Size } : entry;
                 name = id + (archive.Header.ContentType == NcaContentType.Meta ? ".cnmt.nca" : ".nca");
-                if (contents.TryGetValue(id, out var content)) expected = content.ExpectedHash;
+                if (contents.TryGetValue(id, out var content)) {
+                    expected=content.ExpectedHash;
+                    if(nsz && content.IsMeta){
+                        // A repacked NSZ may retain an older filename for the manifest itself.
+                        // Bind reuse and conversion to this input's actual metadata bytes.
+                        Require(data.Size<=64L*1024*1024,"Game metadata is too large.");
+                        if(compressed){
+                            using var digest=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                            Ncz.Decode(input,data,(bytes,count)=>digest.AppendData(bytes,0,count),token);
+                            expected=digest.GetHashAndReset();
+                        }else{
+                            using var meta=slice.AsStream(FileAccess.Read,true);
+                            expected=SHA256.HashData(meta);
+                        }
+                    }
+                    checkFilename=!nsz || expected==null;
+                }
             }
             Require(names.Add(name), $"Two package members would have the same name: {name}");
-            output.Add(new(name, data, id, expected));
+            output.Add(new(name, data, id, expected,checkFilename));
         }
-        return new(output);
+        return new(output,input,cartridgeOutput && extension==".xcz");
     }
 
     static byte[] MakeHeader(List<Member> members)
@@ -106,7 +127,7 @@ public sealed class GameFolderPreparation
 
     static bool DigestMatches(Member member, byte[] digest) =>
         (member.ExpectedHash == null || digest.AsSpan().SequenceEqual(member.ExpectedHash)) &&
-        Packages.Hex(digest.AsSpan(0, 16)) == member.Id;
+        (!member.CheckFilename || Packages.Hex(digest.AsSpan(0, 16)) == member.Id);
 
     public void Write(Stream input, Stream destination, CancellationToken token, Action<long> progress)
     {
@@ -116,6 +137,7 @@ public sealed class GameFolderPreparation
         destination.Write(header);
         complete.AppendData(header);
         long total = header.Length;
+        var padding=new byte[512];
         byte[] buffer = new byte[BufferSize];
         foreach (var member in members)
         {
@@ -146,6 +168,10 @@ public sealed class GameFolderPreparation
             }
             Require(received == member.Data.Size, "A game file was incomplete after preparation.");
             if (hash != null) Require(DigestMatches(member, hash.GetHashAndReset()), $"Game content failed verification: {member.Name}");
+            if(cartridge){
+                int pad=DirectPlayXci.Padding(member.Data.Size);
+                destination.Write(padding,0,pad);complete.AppendData(padding,0,pad);total+=pad;progress(total);
+            }
         }
         Require(total == Length, "The prepared package length is incorrect.");
         writtenHash = complete.GetHashAndReset();
@@ -157,7 +183,11 @@ public sealed class GameFolderPreparation
     public bool Matches(Stream input, Stream existing, CancellationToken token)
     {
         Dictionary<string, Part> parts;
-        try { parts=Packages.Directory(existing).ToDictionary(part=>part.Name,StringComparer.OrdinalIgnoreCase); }
+        try {
+            existing.Position=0;Span<byte> magic=stackalloc byte[4];existing.ReadExactly(magic);
+            parts=Packages.PackageDirectory(magic.SequenceEqual("PFS0"u8)?"existing.nsp":"existing.xci",existing)
+                .ToDictionary(part=>part.Name,StringComparer.OrdinalIgnoreCase);
+        }
         catch (Exception e) when (e is InvalidDataException or EndOfStreamException or DecoderFallbackException or OverflowException) { return false; }
         if (parts.Count!=members.Count || members.Any(member=>!parts.TryGetValue(member.Name,out var file) || file.Size!=member.Data.Size))
             return false;

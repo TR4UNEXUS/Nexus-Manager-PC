@@ -35,8 +35,7 @@ public sealed class GameFolderIndexFiles : IDisposable
         try
         {
             stage.Check();
-            var entries = Path.GetExtension(path).ToLowerInvariant() is ".xci" or ".xcz"
-                ? Packages.Cartridge(input) : Packages.Directory(input);
+            var entries = Packages.PackageDirectory(path,input);
             if (!entries.Any(p => p.Name.EndsWith(".ncz", StringComparison.OrdinalIgnoreCase)))
                 return stage;
             var package = Packages.Inspect(path, input, keys, token, []);

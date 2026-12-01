@@ -17,11 +17,28 @@ internal static class GameFolderPreparationTests
                 return (part.Name,bytes);
             }).ToList();
             File.WriteAllBytes(Path.Combine(root,"solid-sample.xcz"),cartridge(secure));
+            var renamed=secure.Select(p=>(p.Name.Contains(".cnmt.")?new string('a',32)+p.Name[32..]:p.Name,p.bytes)).ToList();
+            string editedPath=Path.Combine(root,"edited-metadata.nsz");
+            File.WriteAllBytes(editedPath,FormatTests.Container(false,renamed));
+            using var edited=File.OpenRead(editedPath);using var prepared=new MemoryStream();
+            Check(GameFolderMetadata.Read(editedPath,keys,default).Games.Count>0);
+            var converter=GameFolderPreparation.Open(editedPath,edited,keys,default)!;
+            converter.Write(edited,prepared,default,_=>{});Check(converter.Matches(edited,prepared,default));
+            var meta=Packages.Directory(prepared).Single(entry=>entry.Name.EndsWith(".cnmt.nca"));
+            prepared.Position=meta.Offset;int first=prepared.ReadByte();prepared.Position=meta.Offset;prepared.WriteByte((byte)(first^1));
+            Check(!converter.Matches(edited,prepared,default));
+            // Some cartridge secure partitions use only content IDs, even for metadata.
+            var xcz=cartridge(secure.Select(p=>(p.Name.Replace(".cnmt.","."),p.bytes)).ToList());
+            // NSZ's rebuilt HFS0 remains at 0xf000 even with a copied HEAD.
+            BitConverter.GetBytes(0x17000L).CopyTo(xcz,0x130);
+            BitConverter.GetBytes(16L).CopyTo(xcz,0x138);
+            CheckCartridgeFolder(root,"plain-meta.xcz",xcz,keys,original);
         }
+        CheckCartridgeFolder(root,"plain-meta.xci",cartridge(original.Select(p=>(p.name.Replace(".cnmt.","."),p.data)).ToList()),keys,original);
         foreach (var name in new[]{"solid.nsz","solid-sample.xcz","blocks.nsz"})
         {
             using var source = File.OpenRead(Path.Combine(root,name));
-            var prep = GameFolderPreparation.Open(name,source,keys,default) ?? throw new Exception("Expected conversion for " + name);
+            var prep = GameFolderPreparation.Open(name,source,keys,default,cartridgeOutput:false) ?? throw new Exception("Expected conversion for " + name);
             using var output = new MemoryStream();
             long written = 0;
             prep.Write(source,output,default,bytes => { Check(bytes >= written); written = bytes; });
@@ -44,6 +61,35 @@ internal static class GameFolderPreparationTests
             try { prep.VerifyWritten(output,default); throw new Exception("Corrupt USB readback accepted"); }
             catch (InvalidDataException) { }
         }
-        Console.WriteLine("Verified solid NSZ, block NSZ and XCZ conversion to NSP, original members, tickets, reuse and corrupt readback detection.");
+        Console.WriteLine("Verified XCZ to XCI, solid and block NSZ to NSP, original members, tickets, reuse and corrupt readback detection.");
+    }
+
+    static void CheckCartridgeFolder(string root,string name,byte[] image,KeySet keys,List<(string name,byte[] data)> expected)
+    {
+        string source=Path.Combine(root,name);
+        File.WriteAllBytes(source,image);
+        string drive=Directory.CreateDirectory(Path.Combine(root,name+"-direct")).FullName;
+        GameFolderPackage Read(string file)=>GameFolderMetadata.Read(file,keys,default);
+        var writer=new GameFolderWriter(drive,Read,default,prepare:(p,s,t)=>GameFolderPreparation.Open(p,s,keys,t));
+        var game=Read(source);
+        var result=writer.Copy([game]);
+        if(result.Failures.Count!=0)throw new Exception(string.Join("; ",result.Failures.Select(f=>f.Reason)));
+        var output=Directory.GetFiles(result.Folders.Single()).Single();
+        if(Path.GetExtension(name)==".xci"){
+            if(Path.GetExtension(output)!=".xci" || !File.ReadAllBytes(output).SequenceEqual(image))
+                throw new Exception("Direct Play changed the original XCI.");
+        }else{
+            if(Path.GetExtension(output)!=".xci")throw new Exception("XCZ did not produce an XCI.");
+            using var nsp=File.OpenRead(output);
+            var entries=Packages.PackageDirectory(output,nsp);
+            foreach(var member in expected){
+                var part=entries.Single(p=>p.Name==member.name);
+                nsp.Position=part.Offset;var bytes=new byte[checked((int)part.Size)];nsp.ReadExactly(bytes);
+                if(!bytes.SequenceEqual(member.data))throw new Exception("Converted NSP differs from source member.");
+            }
+        }
+        if(!Read(output).Games.SequenceEqual(game.Games) || !File.ReadAllBytes(source).SequenceEqual(image) ||
+           writer.Copy([game]).Reused.Count!=1)
+            throw new Exception("Direct Play failed to recognize or reuse the cartridge.");
     }
 }

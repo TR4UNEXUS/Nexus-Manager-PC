@@ -16,7 +16,7 @@ partial class LibraryWindow
         list.Columns[0].Text = folders ? "Direct Play packages" : "Install queue";
         requirements.Text = page == Page.Install && folders ? FolderRequirements : Requirements;
         queueEmpty.SetMessage("Drop packages or folders here", folders
-            ? "Manager groups games, updates and DLC on USB and converts NSZ and XCZ files to NSP."
+            ? "Manager groups games, updates and DLC on USB and converts NSZ to NSP and XCZ to XCI."
             : "Add NSP, NSX, NSZ, XCI or XCZ files to your install queue.");
     }
 
@@ -72,10 +72,10 @@ partial class LibraryWindow
             var compressed = packages.Where(Converts).ToList();
             if (compressed.Count > 0)
             {
-                review += "\n\nManager converts each NSZ or XCZ once and writes a playable NSP directly to USB. Allow space for the expanded NSP. Your original files stay where they are. Existing matching NSPs can be reused.";
+                review += "\n\nManager converts NSZ to NSP and XCZ to XCI on USB. Allow space for the expanded files. Your originals stay where they are.";
                 if (compressed.Any(p => Path.GetFullPath(p.SourcePath).StartsWith(
                     Path.TrimEndingDirectorySeparator(destination) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
-                    review += "\n\nIf a compressed original is already in the game folder, Manager puts its NSP alongside it. Select the base, updates and DLC you want converted on this PC, then open Manager on your Switch.";
+                    review += "\n\nIf a compressed original is already in the game folder, Manager puts the playable file alongside it. Select the base, updates and DLC you want converted on this PC, then open Manager on your Switch.";
             }
             if(packages.Any(p=>p.Games.Any(g=>g.Kind=="Update")))
                 review+="\n\nOlder update-only packages can be removed after the new update is verified. Packages containing a base game or DLC are kept.";

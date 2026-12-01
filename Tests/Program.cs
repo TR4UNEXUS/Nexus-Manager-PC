@@ -17,6 +17,7 @@ SolidGameIndexTests.Run();
 NczLayoutTests.Run();
 Directory.CreateDirectory(root);
 try {
+    ConnectedLibraryTests.Run(root);
     GameFolderWriterTests.Run(root);
     if(args is ["direct-play-fixture",var syntheticFixture,var driveRoot]) {
         GameFolderMetadataTests.CopyEditedFixture(root,syntheticFixture,driveRoot);

@@ -2,7 +2,7 @@ using System.Drawing.Drawing2D;
 
 namespace Nexus.Desktop;
 
-internal enum WorkspaceIcon { Library, Install, Hats, Formatter }
+internal enum WorkspaceIcon { Library, Install, Hats, Formatter, Connection, Homebrew, Ticket, Folder, Play }
 
 internal static class WorkspaceArt
 {
@@ -41,11 +41,27 @@ internal static class WorkspaceArt
                     graphics.DrawLine(pen,6,8,12,8);
                     graphics.FillPolygon(solid,[new PointF(7,11),new(11.5f,13.5f),new(7,16)]);
                     break;
+                case WorkspaceIcon.Connection:
+                    graphics.DrawRectangle(pen,2,4,15,11);graphics.DrawLine(pen,9,15,9,19);graphics.DrawLine(pen,5,19,13,19);
+                    using(var handheld=Rounded(new(15,10,7,11),2))graphics.DrawPath(pen,handheld);
+                    break;
+                case WorkspaceIcon.Play:
+                    graphics.DrawEllipse(pen,2,2,20,20);
+                    graphics.FillPolygon(solid,[new PointF(9,6),new(17,12),new(9,18)]);break;
                 case WorkspaceIcon.Install:
                     graphics.DrawLine(pen,12,3,12,14);
                     graphics.DrawLines(pen,[new PointF(7.5f,10),new(12,14.5f),new(16.5f,10)]);
                     graphics.DrawLines(pen,[new PointF(3,15),new(3,20),new(21,20),new(21,15)]);
                     break;
+                case WorkspaceIcon.Homebrew:
+                    using(var app=Rounded(new(3,3,18,18),3))graphics.DrawPath(pen,app);
+                    graphics.DrawLine(pen,3,8,21,8);graphics.DrawLines(pen,[new PointF(7,11),new(10,14),new(7,17)]);
+                    graphics.DrawLine(pen,13,17,17,17);break;
+                case WorkspaceIcon.Ticket:
+                    graphics.DrawPolygon(pen,[new PointF(2,6),new(22,6),new(22,10),new(20,12),new(22,14),new(22,18),new(2,18),new(2,14),new(4,12),new(2,10)]);
+                    graphics.DrawLine(pen,15,8,15,10);graphics.DrawLine(pen,15,14,15,16);break;
+                case WorkspaceIcon.Folder:
+                    graphics.DrawPolygon(pen,[new PointF(2,6),new(9,6),new(11,8),new(22,8),new(22,20),new(2,20)]);break;
                 case WorkspaceIcon.Hats:
                     graphics.DrawPolygon(pen,[new PointF(12,2.5f),new(22,8),new(12,13.5f),new(2,8)]);
                     graphics.DrawLines(pen,[new PointF(3,12.6f),new(12,17.5f),new(21,12.6f)]);
@@ -64,6 +80,7 @@ internal static class WorkspaceArt
 
 internal sealed class WorkspaceTab : Button
 {
+    const int MaxIcon = 25, MaxInset = 18, IconGap = 8;
     readonly WorkspaceIcon icon;
     bool selected, hovering;
     public WorkspaceTab(string name, WorkspaceIcon kind, Action activate) {
@@ -71,6 +88,22 @@ internal sealed class WorkspaceTab : Button
         FlatStyle=FlatStyle.Flat;FlatAppearance.BorderSize=0;Margin=new Padding(2,2,2,3);
         Cursor=Cursors.Hand;DoubleBuffered=true;
         Click+=(_,_)=>activate();
+    }
+    public override Size GetPreferredSize(Size proposedSize) {
+        if(!AutoSize)return base.GetPreferredSize(proposedSize);
+        using var dc=IsHandleCreated?CreateGraphics():null;
+        const TextFormatFlags flags=TextFormatFlags.SingleLine;
+        var label=dc==null?TextRenderer.MeasureText(Text,Font,Size.Empty,flags):
+            TextRenderer.MeasureText(dc,Text,Font,Size.Empty,flags);
+        var width=label.Width+LogicalToDeviceUnits(2*MaxInset+MaxIcon+IconGap);
+        if(Parent is FlowLayoutPanel flow && flow.ClientSize.Width>Margin.Horizontal)
+            width=Math.Min(width,flow.ClientSize.Width-flow.Padding.Horizontal-Margin.Horizontal);
+        return new Size(width,
+            Math.Max(LogicalToDeviceUnits(40),label.Height+LogicalToDeviceUnits(14)));
+    }
+    protected override void OnDpiChangedAfterParent(EventArgs e) {
+        base.OnDpiChangedAfterParent(e);
+        if(AutoSize)Parent?.PerformLayout(this,nameof(PreferredSize));
     }
     public bool Selected {
         get=>selected;
@@ -95,10 +128,10 @@ internal sealed class WorkspaceTab : Button
         using var fill=new LinearGradientBrush(box,left,right,0f);
         using var outline=new Pen(high?SystemColors.WindowText:selected?tint:NexusTheme.Edge,scale);
         g.FillPath(fill,shape);g.DrawPath(outline,shape);
-        float iconSize=Height<42*scale?21*scale:25*scale;
-        float pad=Math.Max(7*scale,Math.Min(18*scale,Width*.065f));
+        float iconSize=Height<42*scale?21*scale:MaxIcon*scale;
+        float pad=Math.Max(7*scale,Math.Min(MaxInset*scale,Width*.065f));
         WorkspaceArt.Draw(g,new(pad,(Height-iconSize)/2,iconSize,iconSize),icon,Enabled?tint:SystemColors.GrayText);
-        int tx=(int)(pad+iconSize+8*scale);
+        int tx=(int)(pad+iconSize+IconGap*scale);
         var textBox=new Rectangle(tx,0,Math.Max(1,Width-tx-(int)(5*scale)),Height);
         TextRenderer.DrawText(g,Text,Font,textBox,Enabled?ink:SystemColors.GrayText,
             TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|
@@ -199,7 +232,16 @@ internal sealed class WorkspaceEmpty : Control
             g.DrawEllipse(ring,-94,77,188,29);g.DrawEllipse(ring,-106,70,212,43);
             using var shadow=new SolidBrush(Color.FromArgb(65,5,9,22));
             g.FillEllipse(shadow,-59,79,122,21);
-            if(kind==WorkspaceIcon.Library){
+            if(kind==WorkspaceIcon.Connection){
+                using var body=new SolidBrush(NexusTheme.Header);
+                using var edge=new Pen(NexusTheme.Cyan,2.5f){LineJoin=LineJoin.Round};
+                using var violet=new Pen(NexusTheme.Violet,3f){StartCap=LineCap.Round,EndCap=LineCap.Round};
+                using var screen=WorkspaceArt.Rounded(new RectangleF(-57,20,84,54),7);
+                g.FillPath(body,screen);g.DrawPath(edge,screen);g.DrawLine(edge,-15,75,-15,84);g.DrawLine(edge,-30,85,0,85);
+                using var handheld=WorkspaceArt.Rounded(new RectangleF(1,60,64,29),7);
+                g.FillPath(body,handheld);g.DrawPath(violet,handheld);g.DrawLine(violet,12,63,12,85);g.DrawLine(violet,54,63,54,85);
+                g.DrawArc(edge,24,17,32,27,218,72);g.DrawArc(edge,29,25,22,18,218,72);
+            }else if(kind==WorkspaceIcon.Library){
                 // Fan three cartridges out from the same contact edge.
                 for(int layer=0;layer<3;layer++){
                     var frame=g.Save();

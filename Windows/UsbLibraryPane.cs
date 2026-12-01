@@ -332,7 +332,7 @@ sealed class UsbLibraryPane : UserControl
         SortGames();if(covers.Items.Count>0)covers.Items[0].Selected=true;
         ShowSelection();
     }
-    static Bitmap? Thumbnail(byte[] data,int side){
+    internal static Bitmap? Thumbnail(byte[] data,int side){
         // Control icons are JPEGs. Bound decoded dimensions before invoking the native decoder.
         if(!JpegSizeAllowed(data))return null;
         try{

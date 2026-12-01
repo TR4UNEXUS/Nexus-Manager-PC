@@ -98,6 +98,7 @@ public static class Library
                 var label=File.ReadAllText(hint);
                 if(!string.IsNullOrWhiteSpace(label)&&!label.Any(char.IsControl)){name=label;break;}
             }
+            name ??= items.Select(m => TitleCatalogue.GameName(m.Metadata)).FirstOrDefault(n => n != null);
             var complete=items.All(m=>m.Issues.Count==0);
             var bases=items.Where(m=>m.Metadata.Type==0x80).SelectMany(m=>m.Metadata.InstalledContent).ToList();
             var baseControls=bases.Where(r=>r.Type==3).Select(r=>controls.GetValueOrDefault(r.Id)).ToArray();

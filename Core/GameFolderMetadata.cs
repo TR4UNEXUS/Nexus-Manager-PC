@@ -31,7 +31,7 @@ public static class GameFolderMetadata
         using var source = File.OpenRead(fullPath);
         var manifests = new List<Manifest>();
         var package = Packages.Inspect(fullPath, source, keys, token, manifests,
-            allowEditedNsp: Path.GetExtension(fullPath).Equals(".nsp",StringComparison.OrdinalIgnoreCase));
+            allowEditedNsp: Path.GetExtension(fullPath).ToLowerInvariant() is ".nsp" or ".nsz");
         ulong family = manifests[0].Family;
         if (manifests.Any(m => m.Family != family))
             throw new InvalidDataException("This package contains more than one game. Select a separate package for each game folder.");
@@ -51,7 +51,7 @@ public static class GameFolderMetadata
             if (control?.Name != null && (!artwork || control.Icon!=null)) break;
         }
         token.ThrowIfCancellationRequested();
-        return new(fullPath, family, control?.Name, package.Games)
+        return new(fullPath, family, control?.Name ?? manifests.Select(TitleCatalogue.GameName).FirstOrDefault(n => n != null), package.Games)
         {
             Control = control,
             SourceLength = source.Length,

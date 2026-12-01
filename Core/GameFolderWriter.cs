@@ -38,7 +38,7 @@ public sealed class GameFolderWriter(string root, Func<string, GameFolderPackage
     readonly Dictionary<string,GameFolderPackage> known = new(Names);
 
     static bool Supported(string path) => Path.GetExtension(path).ToLowerInvariant() is ".nsp" or ".nsz" or ".xci" or ".xcz";
-    static string LinkPath(string path) => Path.GetExtension(path).ToLowerInvariant() is ".nsz" or ".xcz" ? Path.ChangeExtension(path,".nsp") : path;
+    static string LinkPath(string path) => Path.GetExtension(path).ToLowerInvariant() switch { ".nsz"=>Path.ChangeExtension(path,".nsp"), ".xcz"=>Path.ChangeExtension(path,".xci"), _=>path };
     static bool Excluded(string leaf) => leaf.StartsWith('.') || leaf.StartsWith('$') || SystemNames.Contains(leaf);
     static bool ReservedFolder(string name) => Excluded(name) || Parts.Contains(name) || CollectionNames.Contains(name);
     static string Clean(string name, int limit)
@@ -319,7 +319,7 @@ public sealed class GameFolderWriter(string root, Func<string, GameFolderPackage
         if (current.FamilyId!=package.FamilyId || !current.Games.SequenceEqual(package.Games))
             throw new IOException("This package changed after selection. Add it again.");
         long length=plan.Preparation?.Length ?? input.Length;
-        var extension=plan.Preparation==null ? Path.GetExtension(source).ToLowerInvariant() : ".nsp";
+        var extension=plan.Preparation?.OutputExtension ?? Path.GetExtension(source).ToLowerInvariant();
         // The Switch recognises a converted NSP beside its compressed original
         // by the original's exact stem, including in Base, Updates and DLC.
         string? sibling=null;
@@ -328,7 +328,7 @@ public sealed class GameFolderWriter(string root, Func<string, GameFolderPackage
             var originals=folder.Files.Where(path=>(Path.GetExtension(path).ToLowerInvariant() is ".nsz" or ".xcz") &&
                 Overlap(known[path],package)).ToList();
             var original=originals.Find(path=>Names.Equals(path,source)) ?? originals.Find(path=>SameBytes(input,path));
-            if (original!=null) sibling=Safe(Path.ChangeExtension(original,".nsp"));
+            if (original!=null) sibling=Safe(Path.ChangeExtension(original,extension));
             else if (originals.Count>0)
                 throw new IOException("This USB folder already contains a different compressed copy of the same game part. Select the copy in the USB folder to convert it.");
         }
@@ -341,6 +341,9 @@ public sealed class GameFolderWriter(string root, Func<string, GameFolderPackage
             return plan.Preparation.Matches(input,existing,token);
         }
         bool reuse=plan.Preparation==null && folder.Files.Any(f=>Names.Equals(f,source));
+        if(plan.Preparation?.OutputExtension==".xci")
+            reuse=folder.Files.Any(f=>Path.GetExtension(f).Equals(".nsp",StringComparison.OrdinalIgnoreCase)
+                &&Overlap(known[f],package)&&Matches(f)); // Recognise verified conversions made by older Managers.
         foreach (string other in folder.Files)
         {
             if (reuse || sibling!=null) break;
@@ -354,7 +357,7 @@ public sealed class GameFolderWriter(string root, Func<string, GameFolderPackage
             if (!reuse)
             {
                 if (sibling!=null)
-                    throw new IOException("An NSP with different contents already uses the required name. Review both files before converting: "+destination);
+                    throw new IOException("A package with different contents already uses the required name. Review both files before converting: "+destination);
                 var present=inspect(destination);
                 if (Overlap(present,package))
                     throw new IOException("Different data for the same game part and version already uses that filename in "+folder.Path);
@@ -562,7 +565,7 @@ public sealed class GameFolderWriter(string root, Func<string, GameFolderPackage
                     lastUpdate=clock.Elapsed;
                     double writeWeight=.9;
                     long weighted=(long)((indexWeight+Math.Clamp(bytes/(double)outputLength,0,1)*(writeWeight-indexWeight))*plan.InputBytes);
-                    var stage=plan.Preparation==null ? "Copying to " : "Converting to NSP in ";
+                    var stage=plan.Preparation==null ? "Copying to " : $"Converting to {plan.Preparation.OutputExtension[1..].ToUpperInvariant()} in ";
                     progress?.Report(new(name,stage+Path.GetFileName(folder.Path),done+weighted,total,
                         bytes/1048576d/Math.Max(.001,clock.Elapsed.TotalSeconds)));
                 },bytes=>{
@@ -570,7 +573,7 @@ public sealed class GameFolderWriter(string root, Func<string, GameFolderPackage
                     if (bytes>0 && bytes<length && clock.Elapsed-lastUpdate<TimeSpan.FromMilliseconds(150)) return;
                     lastUpdate=clock.Elapsed;
                     double verified=Math.Clamp(bytes/(double)length,0,1);
-                    progress?.Report(new(name,plan.Preparation==null ? "Checking the USB copy" : "Checking the prepared NSP on USB",done+(long)((.9+.1*verified)*plan.InputBytes),total,0));
+                    progress?.Report(new(name,plan.Preparation==null ? "Checking the USB copy" : "Checking the converted package on USB",done+(long)((.9+.1*verified)*plan.InputBytes),total,0));
                 },(bytes,length,inPlace)=>{
                     if(length<=0) return;
                     indexWeight=inPlace?1:.65;

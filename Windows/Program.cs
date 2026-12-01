@@ -65,7 +65,8 @@ partial class LibraryWindow:Form
     readonly RadioButton normalInstall=new(){Text="Install to USB",AutoSize=true,Checked=true};
     readonly RadioButton gameFolders=new(){Text="Direct Play USB",AutoSize=true};
     readonly CheckBox compressInstall=new(){Text="Compress before installing",AutoSize=true,Margin=new Padding(12,8,3,3)};
-    readonly WorkspaceTab libraryTab,installTab,hatsTab,formatTab;
+    readonly WorkspaceTab libraryTab,installTab,hatsTab,formatTab,connectedTab;
+    readonly ConnectedSwitchPane connected=new();
     readonly WorkspaceEmpty queueEmpty=new(WorkspaceIcon.Install);
     readonly HatsPane hats=new();
     readonly Panel formatter=new(){Dock=DockStyle.Fill};
@@ -74,9 +75,9 @@ partial class LibraryWindow:Form
     readonly Label requirements=new(){Text=Requirements,AutoSize=true,Padding=new Padding(3,5,3,3)};
     CancellationTokenSource? discovery;
     readonly Queue<string[]> drops=new();
-    bool ToolBusy => hats.Busy || formatterView?.Busy == true;
+    bool ToolBusy => connected.Busy || hats.Busy || formatterView?.Busy == true;
     bool CanQueue => !closing && active==null && !library.IsWriting && !ToolBusy;
-    enum Page { Library,Install,Hats,Formatter }
+    enum Page { Library,Install,Hats,Formatter,Connected }
     Page page;
     readonly MenuStrip menu=new();
     readonly List<string> queue=[];
@@ -110,7 +111,9 @@ partial class LibraryWindow:Form
         fileMenu.DropDownItems.Add("Support &Nexus…",null,(_,_)=>ShowProjectSupport());
         fileMenu.DropDownItems.Add(new ToolStripSeparator());fileMenu.DropDownItems.Add("E&xit",null,(_,_)=>Close());
         var viewMenu=new ToolStripMenuItem("&View");viewMenu.DropDownItems.Add(new ToolStripMenuItem("Refresh library",null,(_,_)=>{RefreshDrives();BindLibrary(true);}){ShortcutKeys=Keys.F5});
-        menu.Items.Add(fileMenu);menu.Items.Add(viewMenu);menu.Items.Add(CreateCoffeeButton());
+        var helpMenu=new ToolStripMenuItem("&Help");
+        helpMenu.DropDownItems.Add("What’s new",null,(_,_)=>ReleaseNotes.Show(this,false));
+        menu.Items.Add(fileMenu);menu.Items.Add(viewMenu);menu.Items.Add(helpMenu);menu.Items.Add(CreateCoffeeButton());
         menu.ShowItemToolTips=true;
         void SizeCoffeeButton() => menu.ImageScalingSize=LogicalToDeviceUnits(new Size(114,32));
         SizeCoffeeButton(); DpiChanged+=(_,_)=>SizeCoffeeButton();
@@ -137,18 +140,25 @@ partial class LibraryWindow:Form
                 e.DrawFocusRectangle();
             };
         }
-        var tabs=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,RowCount=1,Margin=Padding.Empty};
+        var tabs=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=5,RowCount=1,Margin=Padding.Empty};
         WorkspaceTab Tab(string name, WorkspaceIcon glyph, Page destination) {
             var tab=new WorkspaceTab(name,glyph,()=>ShowPage(destination));
-            tabs.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,25));
+            tabs.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,20));
             tabs.Controls.Add(tab,tabs.Controls.Count,0);inputs.Add(tab);return tab;
         }
         libraryTab=Tab("&USB library",WorkspaceIcon.Library,Page.Library);
         installTab=Tab("&Install games",WorkspaceIcon.Install,Page.Install);
+        connectedTab=Tab("Connected &Switch",WorkspaceIcon.Connection,Page.Connected);
+        connected.BusyChanged+=LockControls;
+        connected.ConnectionChanged+=online=>{
+            connectedTab.Text=online?"&Switch connected":"Connected &Switch";
+            connectedTab.AccessibleName=connectedTab.Text.Replace("&","");connectedTab.Invalidate();
+            if(online&&page==Page.Library&&drives.SelectedItem==null&&CanQueue)ShowPage(Page.Connected);
+        };
         hatsTab=Tab("&HATS Installer",WorkspaceIcon.Hats,Page.Hats);
         formatTab=Tab("USB &Formatter",WorkspaceIcon.Formatter,Page.Formatter);
         grid.Controls.Add(tabs,0,1);
-        var pages=new Panel{Dock=DockStyle.Fill};pages.Controls.AddRange([install,library,hats,formatter]);grid.Controls.Add(pages,0,3);
+        var pages=new Panel{Dock=DockStyle.Fill};pages.Controls.AddRange([install,library,hats,formatter,connected]);grid.Controls.Add(pages,0,3);
         install.Padding=new Padding(8);install.RowStyles.Add(new RowStyle(SizeType.AutoSize));install.RowStyles.Add(new RowStyle(SizeType.AutoSize));install.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         install.RowStyles.Add(new RowStyle(SizeType.Absolute,Math.Max(32,Font.Height+12)));install.RowStyles.Add(new RowStyle(SizeType.Absolute,26));install.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var modes=Row();modes.AutoSize=true;modes.AccessibleName="How to add games";modes.Padding=new Padding(2,0,0,6);
@@ -174,9 +184,9 @@ partial class LibraryWindow:Form
         keys=RememberedKeys.Current.Restore();
         keysLabel.Text=keys==null?"Choose once to load your library":"prod.keys remembered on this PC";
         drives.SelectedIndexChanged+=(_,_)=>{if(!binding)BindLibrary();};
-        detector.Tick+=(_,_)=>{RefreshDrives();OfferUpdate();};
+        detector.Tick+=async (_,_)=>{RefreshDrives();OfferUpdate();if(!closing)await connected.CheckAutomatic();};
         library.WriteStateChanged+=()=>{LockControls();if(closing&&!library.IsWriting)BeginInvoke(Close);};
-        Shown+=async (_,_)=>{ShowPage(Page.Library);RefreshDrives();detector.Start();await CheckDesktopUpdate(false);};
+        Shown+=async (_,_)=>{ShowPage(Page.Library);RefreshDrives();detector.Start();_=connected.CheckAutomatic();ReleaseNotes.Show(this,true);await CheckDesktopUpdate(false);};
         hats.BusyChanged+=LockControls;
         DragEnter+=(_,e)=>{if(CanQueue&&e.Data?.GetDataPresent(DataFormats.FileDrop)==true)e.Effect=e.AllowedEffect&DragDropEffects.Copy;};
         DragDrop+=async (_,e)=>{if(CanQueue&&e.Data?.GetData(DataFormats.FileDrop) is string[] names){ShowPage(Page.Install);await AddAsync(names);}};
@@ -217,10 +227,12 @@ partial class LibraryWindow:Form
         UpdateInstallMode();
         settings.Visible=requirements.Visible=page is Page.Library or Page.Install;
         library.Visible=page==Page.Library;install.Visible=page==Page.Install;
+        connected.Visible=connectedTab.Selected=page==Page.Connected;
         hats.Visible=page==Page.Hats;formatter.Visible=page==Page.Formatter;
         libraryTab.Selected=page==Page.Library;installTab.Selected=page==Page.Install;
         hatsTab.Selected=page==Page.Hats;formatTab.Selected=page==Page.Formatter;
-        if(page is Page.Hats or Page.Formatter){
+        if(page==Page.Connected){library.SetSource(null,null);}
+        else if(page is Page.Hats or Page.Formatter){
             library.SetSource(null,null);
             if(page==Page.Hats)hats.OpenTab();
             else if(formatterView==null)

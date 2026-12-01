@@ -74,10 +74,24 @@ public static class Packages
         return parts;
     }
 
-    internal static List<Part> Cartridge(Stream input)
+    internal static List<Part> PackageDirectory(string path,Stream input)
+    {
+        var extension=System.IO.Path.GetExtension(path).ToLowerInvariant();
+        return extension is ".xci" or ".xcz" ? Cartridge(input,extension==".xcz") : Directory(input);
+    }
+
+    static List<Part> Cartridge(Stream input,bool compressed)
     {
         long root=0;long headerSize=0;
+        // NSZ's XCZ writer copies the cartridge HEAD but rebuilds HFS0 at 0xf000.
+        // Only prefer that location when it contains the rebuilt table itself.
+        if(compressed && input.Length>=0xf010){
+            input.Position=0xf000;
+            Span<byte> magic=stackalloc byte[4];input.ReadExactly(magic);
+            if(magic.SequenceEqual("HFS0"u8))root=0xf000;
+        }
         foreach(int prefix in new[]{0,0x1000}){
+            if(root!=0)break;
             if(input.Length<prefix+0x140)continue;
             input.Position=prefix+0x100;var head=new byte[64];input.ReadExactly(head);
             if(!head.AsSpan(0,4).SequenceEqual("HEAD"u8))continue;
@@ -180,7 +194,9 @@ public static class Packages
     internal static Package Inspect(string path, Stream stream, KeySet keys, CancellationToken cancel,
                                     List<Manifest>? folderManifests, bool allowEditedNsp = false)
     {
-        var parts=System.IO.Path.GetExtension(path).ToLowerInvariant() is ".xci" or ".xcz"?Cartridge(stream):Directory(stream);
+        var extension=System.IO.Path.GetExtension(path).ToLowerInvariant();
+        var cartridge=extension is ".xci" or ".xcz";
+        var parts=PackageDirectory(path,stream);
         using var storage=new StreamStorage(stream,true);
         Dictionary<string,Content> entries=new(StringComparer.Ordinal);
         Dictionary<string,(long Size,byte[] Hash)> references=[];
@@ -197,7 +213,8 @@ public static class Packages
             Require(compressed?header.NcaSize>=0x4000 && part.Size>=0x4010:header.NcaSize==part.Size,"An NCA is truncated or has the wrong size.");
             bool meta=header.ContentType==NcaContentType.Meta;
             if(folderManifests!=null && meta)
-                Require(part.Name.Equals(id+(compressed?".cnmt.ncz":".cnmt.nca"),StringComparison.OrdinalIgnoreCase),
+                Require(part.Name.Equals(id+(compressed?".cnmt.ncz":".cnmt.nca"),StringComparison.OrdinalIgnoreCase) ||
+                    (cartridge && part.Name.Equals(id+(compressed?".ncz":".nca"),StringComparison.OrdinalIgnoreCase)),
                     "The game metadata has a filename Switch Manager cannot discover. Use the original game package.");
             var rights=header.HasRightsId?Hex(header.RightsId):"";
             var logical=compressed?part with {Size=header.NcaSize,StoredSize=part.Size}:part;
@@ -209,11 +226,11 @@ public static class Packages
                 using var bytes=new MemoryStream((int)logical.Size);
                 Ncz.Decode(stream,logical,(b,n)=>bytes.Write(b,0,n),cancel);
                 bytes.Position=0;using var decoded=new StreamStorage(bytes,true);
-                if(folderManifests!=null){
+                if(folderManifests!=null && !allowEditedNsp){
                     CheckMetadataId(bytes,id,cancel);
                     bytes.Position=0;
                 }
-                manifest=ReadManifest(new Nca(keys,decoded));
+                manifest=ReadManifest(new Nca(keys,decoded),allowEditedNsp:allowEditedNsp);
             }else{
                 if(folderManifests!=null && !allowEditedNsp){
                     using var metadataStream=slice.AsStream(FileAccess.Read,true);

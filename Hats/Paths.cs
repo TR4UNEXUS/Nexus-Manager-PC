@@ -17,7 +17,7 @@ public static class Paths
     public static void ValidateRelative(string relative)
     {
         var value = relative.Replace('\\', '/');
-        if (string.IsNullOrWhiteSpace(value) || value.StartsWith('/') || value.Split('/').Any(p => p.Length == 0 || p is "." or ".." || p.EndsWith('.') || p.EndsWith(' ') || p.Any(c => c < 32 || "<>:\"|?*".Contains(c)) || IsReserved(p)))
+        if (string.IsNullOrWhiteSpace(value) || value.StartsWith('/') || value.Split('/').Any(p => p.Length == 0 || p is "." or ".." || p.EndsWith('.') || p.EndsWith(' ') || p.Any(c => c < 32 || "<>:\"|?*".Contains(c)) || System.Text.RegularExpressions.Regex.IsMatch(p, @"^[^.]{1,6}~[0-9]+(?:\.|$)") || IsReserved(p)))
             throw new InvalidDataException($"Unsafe relative path: {relative}");
     }
     static bool IsReserved(string name)
