@@ -20,7 +20,7 @@ public sealed class PackageInstallQueue(IReadOnlyList<string> paths)
     {
         EndOfStreamException => "The file ended before all of its data could be read. Check that the source package is complete.",
         FileNotFoundException e when e.FileName != null => $"File not found: {e.FileName}",
-        UnauthorizedAccessException => "Windows denied access. " + error.Message,
+        UnauthorizedAccessException => "Access denied. " + error.Message,
         _ => string.IsNullOrWhiteSpace(error.Message) ? error.GetType().Name : error.Message
     };
 

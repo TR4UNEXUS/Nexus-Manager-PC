@@ -45,5 +45,5 @@ public static class Paths
         return Under(a, b) || Under(b, a);
     }
     public static IEnumerable<string> Children(string folder) => Directory.EnumerateFileSystemEntries(folder).Order(StringComparer.OrdinalIgnoreCase);
-    public static long FreeSpace(string path) => new DriveInfo(Path.GetPathRoot(Path.GetFullPath(path))!).AvailableFreeSpace;
+    public static long FreeSpace(string path) => Nexus.IO.VolumeSpace.ForPath(path).AvailableFreeSpace;
 }

@@ -1,20 +1,28 @@
 # Nexus Manager for PC
 
-Manage a Nexus USB game drive on Windows x64. Browse installed games, preview compression savings, prepare your own game packages, install HATS packs and format USB drives.
+Manage a Nexus USB game drive on Windows, macOS or Linux. Browse installed games, preview compression savings, prepare your own game packages, install HATS packs and format USB drives.
 
 [Download the Windows installer](https://github.com/TR4UNEXUS/Nexus-Manager-PC/releases/latest/download/Nexus-Manager-PC-win-x64-Setup.exe)
 
+## Linux and macOS
+
+The Linux and Mac editions share the same Nexus desktop interface. Choose the macOS **Apple Silicon** installer for an M-series Mac, or **Intel** for an Intel Mac. Linux installers are available as Debian packages for **amd64** and **arm64**. Each installer includes the .NET runtime and the offline compression engine.
+
+Download the installer archive for your platform from a successful [Linux and macOS installers build](https://github.com/TR4UNEXUS/Nexus-Manager-PC/actions/workflows/desktop-installers.yml), extract it, and open the package. On Ubuntu you can also run `sudo apt install ./Nexus-Manager-linux-amd64.deb` from the download folder. The Mac packages use ad-hoc app signing. They require approval in System Settings if Gatekeeper asks.
+
+Select your mounted game drive and your local prod.keys. The app remembers the key file’s location. Choose **Connected Switch** for Wi-Fi pairing, FTP or a USB cable. **Drive tools** includes the formatter and library recovery. The formatter verifies the identity of external media and requests system permission before writing. Drives that do not expose a stable hardware identity can still be used for game transfers.
+
 ![Nexus Manager for PC showing installed USB games, their sizes, and estimated compression savings](docs/screenshots/usb-library.png)
 
-Open the installer, then start **Nexus Manager for PC** from the Windows Start menu. From version 0.1.9, Manager checks GitHub when it opens. When a newer release is available, choose **Yes** to download, install and reopen Manager. For a manual check, choose **File → Check for updates**. If you use an older version, run the Windows installer once to get the updater.
+Open the installer, then start **Nexus Manager for PC** from the Windows Start menu. From version 0.1.9, Manager checks GitHub when it opens. When a newer release is available, choose **Yes** to download, install and reopen Manager. For a manual check, choose **File â†’ Check for updates**. If you use an older version, run the Windows installer once to get the updater.
 
 The original PC install and sync workflow requires **Nexus HATS NX1** and **Switch Nexus Manager 0.2.33** or later. Use Switch Manager **0.2.40 or later** for compressed game replacements. For the game-folder workflow below, use **Nexus HATS NX2**, **Nexus Manager for PC 0.1.19** and **Switch Manager 0.2.54** or later.
 
 ## Manage a paired Switch over Wi-Fi
 
-Use Nexus Manager 0.2.63 on the Switch and 0.1.28 on Windows. Open **Library & storage → Connect a PC** on the Switch to pair once. Next time, open Manager on both devices on the same network.
+Use Nexus Manager 0.2.63 on the Switch and 0.1.28 on Windows. Open **Library & storage â†’ Connect a PC** on the Switch to pair once. Next time, open Manager on both devices on the same network.
 
-In **Switch connected → Direct Play**, choose **Upload games to USB**. The PC converts NSZ to NSP and XCZ to XCI. NSP and XCI can be sent as supplied. The Switch adds the completed games to HOME. Keep the USB drive connected while playing.
+In **Switch connected â†’ Direct Play**, choose **Upload games to USB**. The PC converts NSZ to NSP and XCZ to XCI. NSP and XCI can be sent as supplied. The Switch adds the completed games to HOME. Keep the USB drive connected while playing.
 
 Use the separate **Switch games**, **NROs**, **Ticket Manager** and **USB browser** tabs to browse the connected library. Under **NROs**, check the displayed path before confirming removal of an app file or its folder.
 
@@ -22,7 +30,7 @@ Use the separate **Switch games**, **NROs**, **Ticket Manager** and **USB browse
 
 1. Open **Install games** on the PC, select the USB game drive and choose **Direct Play USB**.
 2. Drop your game files or folders into the queue and choose **Copy to USB**. Manager groups the base game, updates and DLC under `Games\<game name>\` on the USB drive. For each NSZ, it writes a regular NSP directly to USB and checks the finished file. If the NSZ is on your PC, it stays there. Only the NSP needs to travel with you.
-3. Connect the drive and open **Nexus Manager** from the Switch HOME menu. Manager reads the PC import record and adds the game to HOME, including compatible updates and DLC. Keep its USB folder in place. Use **Install Games → Import from PC** to retry. For games copied by an older PC version, select the existing USB packages and choose **Copy to USB** once to create their import record.
+3. Connect the drive and open **Nexus Manager** from the Switch HOME menu. Manager reads the PC import record and adds the game to HOME, including compatible updates and DLC. Keep its USB folder in place. Use **Install Games â†’ Import from PC** to retry. For games copied by an older PC version, select the existing USB packages and choose **Copy to USB** once to create their import record.
 
 **How much space does it take?** An NSZ is a compressed package. The NSP takes its full unpacked size on USB. You can link that NSP without building a game index or installing a second copy of the game. An individual NSP larger than 4 GiB minus one byte needs an exFAT USB drive.
 
@@ -33,9 +41,9 @@ Use the separate **Switch games**, **NROs**, **Ticket Manager** and **USB browse
 1. Connect the exFAT or FAT32 USB game drive to the PC. Open NexusManagerPC.exe and choose your own local prod.keys once. The app saves an encrypted copy of the selected prod.keys for the current Windows account. You may remove the original drive afterward. Choose prod.keys again to replace it. The USB library opens automatically when the drive is detected. If several game drives are connected, select the one you want.
 2. Open **Install games**, drop files or folders onto the window, or choose **Add folder**. Manager scans subfolders for NSP, NSX, NSZ, XCI and XCZ packages and skips duplicates. Review the queue and choose **Review and install**. Each new content file is checked against the package and read back before publication. Existing matching files are reused. FAT32 requires every individual content file to fit its 4 GiB limit.
 3. Safely eject the drive in Windows. Connect it to your Switch and open Switch Manager from HOME, or start its NRO in full-memory mode.
-4. Switch Manager 0.2.40 detects prepared games on startup. For manual import, choose **Installed games → Import from PC → Add games to HOME**. After the import finishes, fully restart the Switch before launching a newly added game. The Switch registers the existing USB files and imports eligible original tickets through its ticket service. Games requiring permissions need either a ticket already accepted on that system or a valid original ticket/certificate pair for it. Personalised permissions remain subject to the console's own checks.
+4. Switch Manager 0.2.40 detects prepared games on startup. For manual import, choose **Installed games â†’ Import from PC â†’ Add games to HOME**. After the import finishes, fully restart the Switch before launching a newly added game. The Switch registers the existing USB files and imports eligible original tickets through its ticket service. Games requiring permissions need either a ticket already accepted on that system or a valid original ticket/certificate pair for it. Personalised permissions remain subject to the console's own checks.
 
-In **HATS Installer**, select a GitHub release pack or choose **Open local ZIP…** to add a pack from your PC. Full editions have **(Full)** in their name. The app remembers the last local ZIP on this PC. If it shows **View only**, the message below the controls explains why.
+In **HATS Installer**, select a GitHub release pack or choose **Open local ZIPâ€¦** to add a pack from your PC. Full editions have **(Full)** in their name. The app remembers the last local ZIP on this PC. If it shows **View only**, the message below the controls explains why.
 
 Select your Switch SD card and a PC backup folder, then choose **Install selected pack**. GitHub downloads come from TR4UNEXUS/Nexus-USB-HATS. Both install options back up replaced files and protect your USB game mappings, games and mods. The separate FAT32 action erases a card after confirmation.
 
@@ -51,29 +59,29 @@ An XCI may have its private cartridge certificate removed. Only game files in it
 
 The **USB library** opens in a resizable Windows window. Each row shows a small game icon, installed version, update count, DLC count, size and file status. Select a game to see its individual base game, updates and DLC, with the title ID, version and size of each. Drag the divider to adjust the details area. The library checks required file presence and sizes. It excludes optional update-delivery fragments, as Switch Manager does. Open a component reporting a file issue to see the affected filenames.
 
-Select one or more games and choose **Delete selected**. After confirming, reconnect the drive to the Switch and open **Nexus Manager 0.2.38 or later** from HOME. Manager picks up the deletion, updates the HOME icon and removes tickets for deleted content once it verifies that no installed copy needs them. Other installed copies and saves are kept. To retry, open **Installed games → Import from PC**. An older PC deletion record can update HOME but carries no ticket list. Reopen the PC's USB library after an interrupted deletion to finish recovery.
+Select one or more games and choose **Delete selected**. After confirming, reconnect the drive to the Switch and open **Nexus Manager 0.2.38 or later** from HOME. Manager picks up the deletion, updates the HOME icon and removes tickets for deleted content once it verifies that no installed copy needs them. Other installed copies and saves are kept. To retry, open **Installed games â†’ Import from PC**. An older PC deletion record can update HOME but carries no ticket list. Reopen the PC's USB library after an interrupted deletion to finish recovery.
 
 ## Compress games
 
 Manager automatically scans savings when it opens a connected USB library. You can browse the library or switch tabs while it runs. If an update or DLC lacks a usable permission backup, Manager tries the base game alone and labels the result **Base only**. If the base also cannot be read, its estimate is unavailable. Scanning never asks you to select an NSP.
 
-Select games in **USB library → Scan savings** to see their current size, estimated compressed size and the percentage and bytes you could save. Clear the selection to scan the whole list. Manager samples the installed files on USB. **Install games → Scan savings** previews the packages in your queue, even before connecting a drive. Package estimates include the selected update and DLC. The actual free space gained can differ when games share files. One progress bar follows the scan, preparation, compression, verification and USB installation.
+Select games in **USB library â†’ Scan savings** to see their current size, estimated compressed size and the percentage and bytes you could save. Clear the selection to scan the whole list. Manager samples the installed files on USB. **Install games â†’ Scan savings** previews the packages in your queue, even before connecting a drive. Package estimates include the selected update and DLC. The actual free space gained can differ when games share files. One progress bar follows the scan, preparation, compression, verification and USB installation.
 
-The **Compression** column updates when the library opens. **Nexus compressed** identifies games compressed by PC Manager 0.1.7 or later, and earlier replacements whose PC receipt still matches the installed files. **Nexus base** means a separate update was installed alongside that base. **Compressed** identifies a base game with the bundled compressor’s mark and compressed data. **Compressed base** means a separate update is also installed. **Compressed data** means the format is compressed but the source is unconfirmed. **Compressor mark** identifies a rebuilt base with no detected compressed base data. **No marker** and **Unknown** make no claim about which app produced the game.
+The **Compression** column updates when the library opens. **Nexus compressed** identifies games compressed by PC Manager 0.1.7 or later, and earlier replacements whose PC receipt still matches the installed files. **Nexus base** means a separate update was installed alongside that base. **Compressed** identifies a base game with the bundled compressorâ€™s mark and compressed data. **Compressed base** means a separate update is also installed. **Compressed data** means the format is compressed but the source is unconfirmed. **Compressor mark** identifies a rebuilt base with no detected compressed base data. **No marker** and **Unknown** make no claim about which app produced the game.
 
-For a new USB install, select **Install games → Compress before installing**. Add the base game, its matching update and any DLC together. NSP, NSX, NSZ, XCI and XCZ are accepted. Protected files need the original ticket and certificate. Manager builds and verifies a smaller package on the PC before writing to USB. Allow free space on the PC for the working files.
+For a new USB install, select **Install games â†’ Compress before installing**. Add the base game, its matching update and any DLC together. NSP, NSX, NSZ, XCI and XCZ are accepted. Protected files need the original ticket and certificate. Manager builds and verifies a smaller package on the PC before writing to USB. Allow free space on the PC for the working files.
 
-For an installed USB game, select **USB library → Compress game** and confirm the drive. Manager uses temporary space on the PC for the original and compressed packages. It stages and checks the new files on USB before replacing the installed copy, then clears its working files. Allow free space on USB for the compressed copy as well. If the drive disconnects, reopen the USB library on the same PC and drive to finish recovery. Open **Switch Manager 0.2.40 or later** with the drive connected. The PC writes a verified change record to USB. On startup, Switch Manager uses it to update the USB map and HOME registration. Drives compressed with earlier PC versions can use their existing records. If the drive lacks a usable permission backup, Manager asks you to select your original package.
+For an installed USB game, select **USB library â†’ Compress game** and confirm the drive. Manager uses temporary space on the PC for the original and compressed packages. It stages and checks the new files on USB before replacing the installed copy, then clears its working files. Allow free space on USB for the compressed copy as well. If the drive disconnects, reopen the USB library on the same PC and drive to finish recovery. Open **Switch Manager 0.2.40 or later** with the drive connected. The PC writes a verified change record to USB. On startup, Switch Manager uses it to update the USB map and HOME registration. Drives compressed with earlier PC versions can use their existing records. If the drive lacks a usable permission backup, Manager asks you to select your original package.
 
 Compression merges the selected update into the rebuilt base game. Keep your original packages so you can rebuild with future updates. A separate update for the original base can prevent the compressed game from starting. The upstream compressor requires compatible signature patches and Switch system software 12.0.0 or newer. [hacBrewPackLZ documentation](https://gitlab.com/ismaellozanoperezserrano/hacbrewpacklz/-/blob/c7ce8f833d9901c30645b94afaca4dd8c08be845/README.md)
 
 ## Games already on your USB drive
 
-Open **USB library**, select the games and choose **Create Switch import**. Connect the drive to your Switch and open Nexus Manager 0.2.55. To start the process manually, choose **Install Games → Import from PC**. Creating an import record leaves the game files in place. Games that require a ticket still need their original permission data.
+Open **USB library**, select the games and choose **Create Switch import**. Connect the drive to your Switch and open Nexus Manager 0.2.55. To start the process manually, choose **Install Games â†’ Import from PC**. Creating an import record leaves the game files in place. Games that require a ticket still need their original permission data.
 
-Select a game to see its artwork, description (when available), size, updates and DLC. Manager first reads artwork from the game. The built-in English catalogue provides descriptions and can look up missing covers on Nintendo’s image server. Downloaded covers are cached on the PC. [TitleDB catalogue](https://github.com/blawar/titledb)
+Select a game to see its artwork, description (when available), size, updates and DLC. Manager first reads artwork from the game. The built-in English catalogue provides descriptions and can look up missing covers on Nintendoâ€™s image server. Downloaded covers are cached on the PC. [TitleDB catalogue](https://github.com/blawar/titledb)
 
-Copying a newer update removes an older standalone update once the replacement is verified. Packages containing a base game or DLC and files the Switch still links to are kept. The USB filename update for NX2 supports names such as **Pokémon™ @ Home®** on FAT32 and exFAT.
+Copying a newer update removes an older standalone update once the replacement is verified. Packages containing a base game or DLC and files the Switch still links to are kept. The USB filename update for NX2 supports names such as **PokÃ©monâ„¢ @ HomeÂ®** on FAT32 and exFAT.
 
 ## Support Nexus
 

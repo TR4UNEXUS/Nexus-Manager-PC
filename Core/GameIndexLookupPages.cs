@@ -1,3 +1,4 @@
+using Nexus.IO;
 using System.IO.MemoryMappedFiles;
 
 namespace Nexus.Pc;
@@ -66,7 +67,7 @@ internal sealed unsafe class GameIndexLookupPages : IDisposable
         {
             try
             {
-                long free = new DriveInfo(Path.GetPathRoot(folder)!).AvailableFreeSpace;
+                long free = VolumeSpace.ForPath(folder).AvailableFreeSpace;
                 count = (int)(Math.Min(2L << 30, free / 16) / SegmentBytes);
             }
             catch (Exception e) when (CanDisable(e)) { }

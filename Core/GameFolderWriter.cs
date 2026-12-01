@@ -1,3 +1,4 @@
+using Nexus.IO;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
@@ -379,7 +380,7 @@ public sealed class GameFolderWriter(string root, Func<string, GameFolderPackage
             if (folder.Files.Count >= 3 * MaxPackages || (folder.LinkPaths.Count >= MaxPackages && !folder.LinkPaths.Contains(LinkPath(destination))))
                 throw new IOException("The Switch supports up to 256 distinct linked packages per game folder.");
             if (folder.EntryCount>=8192) throw new IOException("Adding another file would exceed the Switch game folder entry limit.");
-            if (drive.DriveFormat.Equals("FAT32",StringComparison.OrdinalIgnoreCase) && length > uint.MaxValue)
+            if (VolumeSpace.IsFat32(drive) && length > uint.MaxValue)
                 throw new IOException("This package exceeds the FAT32 file size limit. Use an exFAT drive for this game.");
             CheckFreeSpace();
         }
@@ -515,7 +516,7 @@ public sealed class GameFolderWriter(string root, Func<string, GameFolderPackage
             try { folders.Add(ReadFolder(Safe(path))); }
             catch (Exception error) when (PackageInstallQueue.CanReport(error)) { checkVolume?.Invoke(); }
         }
-        var drive = new DriveInfo(Path.GetPathRoot(root)!);
+        var drive = VolumeSpace.ForPath(root);
         List<Plan> plans=[];
         foreach(var package in packages)
         {

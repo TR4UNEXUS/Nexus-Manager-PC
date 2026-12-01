@@ -1,3 +1,4 @@
+using Nexus.IO;
 using System.Security.Cryptography;
 
 namespace Nexus.Pc;
@@ -32,10 +33,10 @@ public static class Installer
     {
         checkVolume?.Invoke();
         root=Path.GetFullPath(root);
-        var drive=new DriveInfo(Path.GetPathRoot(root)!);
+        var drive=VolumeSpace.ForPath(root);
         if(packages.Count==0)throw new InvalidDataException("Select at least one game package.");
         foreach(var p in packages.SelectMany(p=>p.Files))
-            if(drive.DriveFormat=="FAT32" && p.Part.Size>uint.MaxValue)
+            if(VolumeSpace.IsFat32(drive) && p.Part.Size>uint.MaxValue)
                 throw new IOException("A game file exceeds FAT32's 4 GiB limit. Select an exFAT USB drive.");
 
         string work=LocalPath(root,"nexus/pc-import/v1");

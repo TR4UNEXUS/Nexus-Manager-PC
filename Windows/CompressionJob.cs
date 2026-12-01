@@ -96,7 +96,7 @@ internal sealed class CompressionJob : IDisposable
     async Task<string> RunHost(IEnumerable<string> paths,string keyPath,IProgress<string> progress,CancellationToken token,
         string? mode=null,IReadOnlyList<Compression.Entry>? entries=null,Action<CompressionUpdate>? report=null){
         token.ThrowIfCancellationRequested();
-        string engine = Path.Combine(AppContext.BaseDirectory,"Compression","NexusCompressionHost.exe");
+        string engine = Path.Combine(AppContext.BaseDirectory,"Compression", OperatingSystem.IsWindows() ? "NexusCompressionHost.exe" : "NexusCompressionHost");
         if (!File.Exists(engine)) throw new IOException("Extract the complete Windows download, including its Compression folder.");
         string output = Directory.CreateDirectory(Path.Combine(folder,mode??"output")).FullName;
         var start = new ProcessStartInfo(engine) {

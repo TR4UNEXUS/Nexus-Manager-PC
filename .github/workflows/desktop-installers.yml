@@ -1,0 +1,78 @@
+name: Linux and macOS installers
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'Desktop/**'
+      - 'UnixDisk/**'
+      - 'Core/**'
+      - 'Hats/**'
+      - 'CompressionHost/**'
+      - 'Windows/**'
+      - 'Formatter/**'
+      - 'Tests/**'
+      - '.github/workflows/desktop-installers.yml'
+permissions:
+  contents: read
+jobs:
+  installer:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-24.04, rid: linux-x64, arch: x86_64}
+          - {runner: ubuntu-24.04-arm, rid: linux-arm64, arch: aarch64}
+          - {runner: macos-15-intel, rid: osx-x64, arch: x86_64}
+          - {runner: macos-15, rid: osx-arm64, arch: arm64}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libmtp-dev pkg-config xvfb xauth
+      - name: Install macOS build dependencies
+        if: runner.os == 'macOS'
+        run: brew install libmtp dylibbundler pkg-config
+      - name: Run library and recovery checks with generated packages
+        shell: bash
+        run: |
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          python3 -m venv "$RUNNER_TEMP/fixture-env"
+          "$RUNNER_TEMP/fixture-env/bin/pip" -q install cryptography
+          "$RUNNER_TEMP/fixture-env/bin/python" Tests/make_fixture.py "$RUNNER_TEMP/fixture"
+          dotnet run --project Tests -c Release -- "$RUNNER_TEMP/fixture/fixture.keys" "$RUNNER_TEMP/fixture/fixture.nsp" "$RUNNER_TEMP/fixture/shared.nsp"
+          dotnet run --project UnixDisk -c Release -- --self-test
+      - name: Package native installer
+        run: bash Desktop/Packaging/build.sh "${{ matrix.rid }}" dist
+      - name: Install and launch on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ./dist/*.deb
+          xvfb-run -a /usr/bin/nexus-manager --smoke-test
+          /opt/nexus-manager/Disk/NexusDisk --self-test
+          ldd /opt/nexus-manager/nexus-mtp | tee "$RUNNER_TEMP/mtp-libs"
+          ! grep -q 'not found' "$RUNNER_TEMP/mtp-libs"
+      - name: Install and launch on macOS
+        if: runner.os == 'macOS'
+        run: |
+          for pkg in dist/*.pkg; do sudo installer -pkg "$pkg" -target /; done
+          app="/Applications/Nexus Manager.app/Contents/MacOS"
+          lipo -verify_arch "${{ matrix.arch }}" "$app/NexusManager"
+          "$app/NexusManager" --smoke-test
+          "$app/Disk/NexusDisk" --self-test
+          otool -L "$app/nexus-mtp"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nexus-Manager-${{ matrix.rid }}
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0

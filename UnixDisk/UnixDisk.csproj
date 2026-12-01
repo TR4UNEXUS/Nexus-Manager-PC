@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><AssemblyName>NexusDisk</AssemblyName></PropertyGroup>
+  <ItemGroup><Compile Include="../Formatter/Engine/ManagedExFat.cs;../Formatter/Engine/ExFatUpcase.cs;../Formatter/Engine/ExFatConversion.cs;../Formatter/Engine/PartitionConversion.cs;../Formatter/Engine/ConversionJournal.cs" /></ItemGroup>
+</Project>
