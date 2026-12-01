@@ -81,7 +81,7 @@ internal sealed partial class MainWindow
         if(automatic && (previous==version || previous==null)){if(previous==null)Preferences.Write("seen-release",version);return;}
         var dialog=new Window{Title=$"What’s new in Nexus Manager {version}",Width=510,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var ok=new Button{Content="Done"};ok.Click+=(_,_)=>dialog.Close();
-        var panel=Stack(Hint("Fixed an error that stopped some trimmed XCI games from opening for install or Direct Play."),ok);
+        var panel=Stack(Hint("Direct Play now shows when your computer is checking a game and when it is sending it over Wi-Fi. Compressed games are ready to send sooner."),ok);
         panel.Margin=new Thickness(20);dialog.Content=panel;await dialog.ShowDialog(this);Preferences.Write("seen-release",version);
     }
 }

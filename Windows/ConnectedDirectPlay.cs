@@ -1,5 +1,4 @@
 using System.Net.Sockets;
-using System.Security.Cryptography;
 using Nexus.Pc;
 
 namespace Nexus.Desktop;
@@ -26,9 +25,9 @@ internal sealed partial class ConnectedSwitchPane
         var failures=new List<string>();
         var success=0;directResults.Clear();
         foreach(var path in pick.FileNames){
-            message.Text="Reading "+Path.GetFileName(path)+"…";
+            message.Text="Reading "+Path.GetFileName(path)+"â€¦";
             try{selected.Add(await Task.Run(()=>GameFolderMetadata.Read(path,keys,token),token));}
-            catch(Exception e)when(PackageInstallQueue.CanReport(e)){failures.Add(Path.GetFileName(path)+" — "+e.GetBaseException().Message);}
+            catch(Exception e)when(PackageInstallQueue.CanReport(e)){failures.Add(Path.GetFileName(path)+" â€” "+e.GetBaseException().Message);}
         }
         var root=await link.Browse([]);
         var folders=root.Any(f=>f.Folder&&f.Name.Equals("Games",StringComparison.OrdinalIgnoreCase))?
@@ -41,46 +40,28 @@ internal sealed partial class ConnectedSwitchPane
                 if(matches.Count>1)throw new IOException("More than one Direct Play folder matches this game.");
                 string folder=matches.Count==1?matches[0].Name:title+suffix;
                 foreach(var part in group){
-                    string ext=Path.GetExtension(part.SourcePath).ToLowerInvariant();
                     var game=part.Games.OrderBy(g=>g.Id).First();
-                    using var source=new FileStream(part.SourcePath,FileMode.Open,FileAccess.Read,FileShare.Read,256*1024);
-                    if(source.Length!=part.SourceLength || File.GetLastWriteTimeUtc(part.SourcePath)!=part.LastWriteUtc)
-                        throw new IOException("The source file changed after selection.");
-                    FileStream? temp=null;
-                    string? digest=null;
+                    var compressed=Path.GetExtension(part.SourcePath).ToLowerInvariant() is ".nsz" or ".xcz";
+                    message.Text=(compressed?"Converting on this PC · ":"Checking on this PC · ")+title;
+                    using var package=await Task.Run(()=>DirectUploadPackage.Prepare(part,keys,token),token);
+                    var outputName=$"{game.Id:X16} [v{game.Version}]{package.Extension}";
+                    long size=package.Content.Length;
+                    uploadBar.Visible=true;uploadBar.Value=0;message.Text="Waiting for the Switch · "+title;
+                    bool active=true;
+                    var progress=new Progress<UploadSample>(s=>{
+                        if(!active)return;
+                        uploadBar.Value=(int)(1000*Math.Clamp(s.Bytes/(double)size,0,1));
+                        message.Text=s.DirectPlayStatus(title,size);
+                    });
                     try{
-                        if(ext is ".nsz" or ".xcz"){
-                            ext=ext==".xcz"?".xci":".nsp";
-                            var tmp=Path.Combine(Path.GetTempPath(),"nexus-direct-"+Guid.NewGuid().ToString("N")+ext);
-                            temp=new FileStream(tmp,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None,256*1024,FileOptions.DeleteOnClose);
-                            message.Text=$"Converting {title} to {ext[1..].ToUpperInvariant()}…";
-                            digest=await Task.Run(()=>{
-                                var converter=GameFolderPreparation.Open(part.SourcePath,source,keys,token,cartridgeOutput:true)
-                                    ?? throw new InvalidDataException("Could not read this compressed package.");
-                                converter.Write(source,temp,token,_=>{});
-                                temp.Flush();return converter.VerifyAndGetDigest(temp,token);
-                            },token);
-                        }
-                        var input=temp??source;input.Position=0;
-                        message.Text="Checking "+title+" before upload…";
-                        digest??=Convert.ToHexString(await SHA256.HashDataAsync(input,token)).ToLowerInvariant();
-                        input.Position=0;
-                        var outputName=$"{game.Id:X16} [v{game.Version}]{ext}";
-                        uploadBar.Visible=true;uploadBar.Value=0;message.Text="Sending "+title+" to USB…";
-                        bool active=true;
-                        var progress=new Progress<UploadSample>(s=>{
-                            if(!active)return;
-                            uploadBar.Value=(int)(1000*Math.Clamp(s.Bytes/(double)input.Length,0,1));
-                            message.Text=s.BytesPerSecond>0?$"{title} · {s.Bytes/(double)input.Length:P0} · {s.BytesPerSecond/1048576:F1} MiB/s":"Finishing USB upload…";
-                        });
-                        try{await link.SendDirect(folder,family,outputName,input,digest,progress,token);}
-                        finally{active=false;uploadBar.Visible=false;}
-                    }finally{temp?.Dispose();}
+                        await link.SendDirect(folder,family,outputName,package.Content,package.Digest,progress,token,
+                            ()=>message.Text="Checking the existing file on Switch USB · "+title);
+                    }finally{active=false;uploadBar.Visible=false;}
                 }
-                message.Text="Adding "+title+" to HOME…";await link.LinkDirect(family,folder,token);
+                message.Text="Adding "+title+" to HOMEâ€¦";await link.LinkDirect(family,folder,token);
                 directResults.Add((title,"Ready on HOME"));success++;
             }catch(Exception e)when(!token.IsCancellationRequested && (PackageInstallQueue.CanReport(e)||e is SocketException or OperationCanceledException)){
-                failures.Add(title+" — "+e.GetBaseException().Message);directResults.Add((title,"Needs attention"));
+                failures.Add(title+" â€” "+e.GetBaseException().Message);directResults.Add((title,"Needs attention"));
             }
         }
         try{catalog=await ReadLibrary(link);BindArtwork();}

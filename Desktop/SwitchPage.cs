@@ -32,23 +32,23 @@ internal sealed partial class MainWindow
     ConsoleLibrary? snapshot;
     Control ConnectedPage()
     {
-        var modButton=Button("Send mod folder…",SendMods);
-        var deleteMod=Button("Delete mod…",DeleteMod);
-        var sendGame=Button("Install files…",SendInstall);
-        var folder=Button("Install folders…",async()=>{
+        var modButton=Button("Send mod folderâ€¦",SendMods);
+        var deleteMod=Button("Delete modâ€¦",DeleteMod);
+        var sendGame=Button("Install filesâ€¦",SendInstall);
+        var folder=Button("Install foldersâ€¦",async()=>{
             var folders=await StorageProvider.OpenFolderPickerAsync(new(){Title="Choose package folders",AllowMultiple=true});
             await InstallPaths(folders.Select(f=>f.TryGetLocalPath()).OfType<string>().ToArray());
         });
-        var direct=Button("Direct Play…",SendDirect);
-        var export=Button("Export USB library…",ExportLibrary);
-        var nro=Button("Send NRO folder…",SendPort);
-        var remove=Button("Remove…",RemoveRemote);
+        var direct=Button("Direct Playâ€¦",SendDirect);
+        var export=Button("Export USB libraryâ€¦",ExportLibrary);
+        var nro=Button("Send NRO folderâ€¦",SendPort);
+        var remove=Button("Removeâ€¦",RemoveRemote);
         var cut=Button("Cut",()=>ClipFile(true));
         var copy=Button("Copy",()=>ClipFile(false));
-        var deleteClean=Button("Delete selected…",()=>RemoveCleanup(false));var deleteAllClean=Button("Delete all…",()=>RemoveCleanup(true));
-        var deleteFile=Button("Delete…",DeleteBrowserItem);
+        var deleteClean=Button("Delete selectedâ€¦",()=>RemoveCleanup(false));var deleteAllClean=Button("Delete allâ€¦",()=>RemoveCleanup(true));
+        var deleteFile=Button("Deleteâ€¦",DeleteBrowserItem);
         var paste=Button("Paste",PasteFile);
-        var upload=Button("Upload files…",async()=>await DropBrowser(await Files("Upload to the current folder",["*"])));
+        var upload=Button("Upload filesâ€¦",async()=>await DropBrowser(await Files("Upload to the current folder",["*"])));
         var up=Button("Up",async()=>{if(directory.Count>0)directory.RemoveAt(directory.Count-1);await ShowRemote();});
         void Actions(){
             int tab=category.SelectedIndex;
@@ -63,7 +63,7 @@ internal sealed partial class MainWindow
             gameLocation.IsVisible=gameSort.IsVisible=tab==0;
             deleteFile.IsVisible=BrowserOpen;
             int selected = BrowserOpen && listing!=null ? remote.SelectedItems?.Count ?? 0 : 0;
-            deleteFile.Content=selected>1?$"Delete ({selected})…":"Delete…";
+            deleteFile.Content=selected>1?$"Delete ({selected})â€¦":"Deleteâ€¦";
             cut.Content=selected>1?$"Cut ({selected})":"Cut";
             deleteFile.IsEnabled=selected>0&&snapshot?.BrowserDeletion==true;
             cut.IsVisible=copy.IsVisible=paste.IsVisible=upload.IsVisible=up.IsVisible=BrowserOpen;
@@ -87,7 +87,7 @@ internal sealed partial class MainWindow
             await Run(async()=>{directory.Add(SwitchFolders.Part(sub.Name));try{await ShowRemote();}catch{directory.RemoveAt(directory.Count-1);await ShowRemote();throw;}});};
         var panel=Page(Stack(
             Row(Button("Find Switch",FindSwitch),devices,code,Button("Pair / connect",Connect),Button("Forget",Forget)),
-            Row(ftp,Button("Connect FTP",async()=>{await ReadRemote(new SwitchFtp(ftp.Text??""));}),Button("USB cable…",OpenCable),Button("Open saved library…",OpenMap)),
+            Row(ftp,Button("Connect FTP",async()=>{await ReadRemote(new SwitchFtp(ftp.Text??""));}),Button("USB cableâ€¦",OpenCable),Button("Open saved libraryâ€¦",OpenMap)),
             Row(category,gameLocation,gameSort,driveFilter,Button("Refresh",async()=>{if(BrowserOpen||category.SelectedIndex is 4 or 6)await ShowRemote();else await ReadRemote(Connection);}),up),
             Row(modButton,deleteMod,sendGame,folder,direct,export,nro,remove,cut,copy,paste,upload,deleteFile,deleteClean,deleteAllClean)),remote);
         bool AcceptDrop()=>!busy&&link!=null&&(category.SelectedIndex==0||
@@ -116,7 +116,7 @@ internal sealed partial class MainWindow
         ClearBrowser();
         category.SelectedIndex = 0;
         await ShowRemote();
-        status.Text = $"Saved USB library · {rows.Count} games";
+        status.Text = $"Saved USB library Â· {rows.Count} games";
     }
     async Task FindSwitch()
     {
@@ -145,7 +145,7 @@ internal sealed partial class MainWindow
     }
     async Task Forget()
     {
-        if(!await Confirm("Forget Switch","Remove this computer’s saved pairing?","Forget"))return;
+        if(!await Confirm("Forget Switch","Remove this computerâ€™s saved pairing?","Forget"))return;
         if(WifiTrust.Load()!=null)Preferences.Forget("switch-pairing");
         link=null;snapshot=null;ClearBrowser();remote.ItemsSource=null;browserActions?.Invoke();status.Text="Switch disconnected.";
     }
@@ -163,10 +163,10 @@ internal sealed partial class MainWindow
         if(category.SelectedIndex==6){
             cleanup=null;remote.ItemsSource=null;browserActions?.Invoke();
             if(link is not PairedSwitch paired||snapshot.PairedCleanup!=true){status.Text="Pair over Wi-Fi with Switch Manager 0.2.67 or later to scan.";return;}
-            status.Text="Checking SD, USB, internal storage and tickets…";
+            status.Text="Checking SD, USB, internal storage and ticketsâ€¦";
             cleanup=await paired.ScanCleanup(Token);
             remote.ItemTemplate=new FuncDataTemplate<CleanupRow>((r,_)=>r==null?null:Stack(new TextBlock{Text=r.Game,FontWeight=FontWeight.Bold},
-                Hint($"{r.Kind} · {r.Location}"+(r.Ticket?"":$" · {Size(r.Bytes)}")+" · "+r.Id)));
+                Hint($"{r.Kind} Â· {r.Location}"+(r.Ticket?"":$" Â· {Size(r.Bytes)}")+" Â· "+r.Id)));
             remote.ItemsSource=cleanup.Rows.OrderBy(r=>r.Game,StringComparer.CurrentCultureIgnoreCase).ToArray();
             status.Text=cleanup.Summary;browserActions?.Invoke();return;
         }
@@ -179,12 +179,12 @@ internal sealed partial class MainWindow
             var children=listing?.Items??await Connection.Browse(directory.ToArray());
             remote.ItemTemplate=new FuncDataTemplate<RemoteFile>((f,_)=>new TextBlock{Text=f==null?"":f.Folder?f.Name+"/":$"{f.Name}    {Size(f.Size)}"});
             remote.ItemsSource=children.OrderByDescending(x=>x.Folder).ThenBy(x=>x.Name,StringComparer.CurrentCultureIgnoreCase).ToList();
-            status.Text=(sd?"SD:/":"USB:/")+string.Join("/",directory)+(browserBatch.Clipboard is {} clip?"   ·   Clipboard: "+clip.Label : OperatingSystem.IsMacOS()?"   ·   Command-click or Shift-click to select multiple items":"   ·   Ctrl-click or Shift-click to select multiple items");browserActions?.Invoke();return;
+            status.Text=(sd?"SD:/":"USB:/")+string.Join("/",directory)+(browserBatch.Clipboard is {} clip?"   Â·   Clipboard: "+clip.Label : OperatingSystem.IsMacOS()?"   Â·   Command-click or Shift-click to select multiple items":"   Â·   Ctrl-click or Shift-click to select multiple items");browserActions?.Invoke();return;
         }
         if(category.SelectedIndex==4){
             remote.ItemsSource=null;
             if(!snapshot.ModFoldersAvailable){status.Text="Update Switch Manager to 0.2.65 or later to list mod folders.";return;}
-            status.Text="Reading SD and USB mod folders…";
+            status.Text="Reading SD and USB mod foldersâ€¦";
             var raw=Connection is PairedSwitch paired?await paired.ListModFolders(Token):await Connection.Library("mods.tsv");
             visibleMods=ModFolders.Parse(raw);
             ShowModRows(visibleMods);return;
@@ -196,7 +196,7 @@ internal sealed partial class MainWindow
             if (snapshot!.IsNroShortcut(row) && !snapshot.Artwork.ContainsKey(artwork))
                 artwork = snapshot.NroShortcuts[row.Detail];
             if(snapshot.Artwork.TryGetValue(artwork,out var bytes))AttachArtwork(image,bytes);
-            return Row(image,Stack(new TextBlock{Text=row.Name,FontWeight=FontWeight.Bold},Hint($"{LocationLabel(row.Location)}   {row.Detail}" + (row.Bytes > 0 ? "   ·   " + Size(row.Bytes) : ""))));
+            return Row(image,Stack(new TextBlock{Text=row.Name,FontWeight=FontWeight.Bold},Hint($"{LocationLabel(row.Location)}   {row.Detail}" + (row.Bytes > 0 ? "   Â·   " + Size(row.Bytes) : ""))));
         });
         var rows=(category.SelectedIndex==0?snapshot.InstalledGames(gameLocation.SelectedIndex,gameSort.SelectedIndex):
             snapshot.Rows.Where(x=>category.SelectedIndex switch{1=>((x.Kind is "nro" or "port") || snapshot.IsNroShortcut(x))&&ConsoleLibrary.MatchesDrive(x.Location,driveFilter.SelectedIndex),2=>x.Kind=="ticket",_=>false})
@@ -208,30 +208,26 @@ internal sealed partial class MainWindow
         remote.ItemTemplate=new FuncDataTemplate<ModEntry>((m,_)=>{
             if(m==null)return null;
             var label=ModLabel.Identify(m,titles);
-            var row=Stack(new TextBlock{Text=label.Name+" · "+label.Kind,FontWeight=FontWeight.Bold},
-                Hint(label.Description),Hint(m.Address+"   ·   "+(m.Size is long size?Size(size):"Size unavailable")));
+            var row=Stack(new TextBlock{Text=label.Name+" Â· "+label.Kind,FontWeight=FontWeight.Bold},
+                Hint(label.Description),Hint(m.Address+"   Â·   "+(m.Size is long size?Size(size):"Size unavailable")));
             if(label.Evidence.Length!=0)ToolTip.SetTip(row,label.Evidence);
             return row;
         });
         var filtered=mods.Entries.Where(m=>ConsoleLibrary.MatchesDrive(m.Storage,driveFilter.SelectedIndex)).ToList();
-        remote.ItemsSource=filtered;status.Text=$"{filtered.Count} entries · {mods.Summary}";
+        remote.ItemsSource=filtered;status.Text=$"{filtered.Count} entries Â· {mods.Summary}";
     }
     static string LocationLabel(string label) => label switch
     {
         "used" => "In use", "unused" => "Unused", "uncertain" => "Usage unknown",
         "registered" => "Title registered", "HOME" => "Location unknown", "Internal" => "Internal storage", _ => label
     };
-    IProgress<UploadSample> UploadMeter(string name,long size)=>new Progress<UploadSample>(s=>{
-        bar.Value=size>0?Math.Clamp(100d*s.Bytes/size,0,100):0;
-        status.Text=$"{name}  ·  {bar.Value:0}%  ·  {s.BytesPerSecond/1048576d:0.0} MiB/s";
-    });
     RemoteFile[] SelectedFiles() => remote.SelectedItems?.OfType<RemoteFile>().ToArray() ?? [];
     BrowserFeedback BrowserFeedback() => new(ConfirmBrowserSelection,text=>status.Text=text,ShowRemote);
     async Task RemoveCleanup(bool all){
         if(cleanup is not {} scan||link is not PairedSwitch paired)return;
         var items=all?scan.Rows.ToArray():remote.SelectedItems?.OfType<CleanupRow>().ToArray()??[];
         if(items.Length==0||!await ConfirmBrowserSelection("Clean up",scan.Prompt(items),items.Select(i=>i.Review).ToArray(),"Delete"))return;
-        cleanup=null;remote.ItemsSource=null;browserActions?.Invoke();status.Text="The Switch is checking and removing the selected items…";
+        cleanup=null;remote.ItemsSource=null;browserActions?.Invoke();status.Text="The Switch is checking and removing the selected itemsâ€¦";
         var result=await paired.RemoveCleanup(scan,items,Token);
         try{await ShowRemote();}catch(Exception){result+=" Scan again to refresh the list.";}
         status.Text=result;
@@ -268,7 +264,7 @@ internal sealed partial class MainWindow
         if(paths.Length==0||link is not PairedSwitch paired||listing is not {} dest)return;
         try{await paired.UploadBrowser(dest,paths,new Progress<string>(s=>status.Text=s),null,Token);}
         finally{await ShowRemote();}
-        status.Text="Upload complete · "+dest.Volume+":"+dest.Path;
+        status.Text="Upload complete Â· "+dest.Volume+":"+dest.Path;
     }
     async Task SendInstall()=>await InstallPaths(await Files("Choose packages",["*.nsz","*.nsp","*.nsx","*.xci","*.xcz"]));
     async Task InstallPaths(string[] paths)
@@ -287,16 +283,16 @@ internal sealed partial class MainWindow
         long processed=0,total=scan.Files.Sum(f=>f.Size);
         foreach(var file in scan.Files){
             Token.ThrowIfCancellationRequested();
-            var prefix=$"File {++index}/{scan.Files.Count} · ";var name=Path.GetFileName(file.Path);bool active=true;
+            var prefix=$"File {++index}/{scan.Files.Count} Â· ";var name=Path.GetFileName(file.Path);bool active=true;
             status.Text=prefix+name;
             var stage=new Progress<string>(s=>{if(active)status.Text=prefix+s;});
             var progress=new Progress<UploadSample>(s=>{
                 if(!active)return;
                 bar.Value=total>0?Math.Clamp((processed+s.Bytes)*100d/total,0,100):0;
-                status.Text=prefix+name+$" · {bar.Value:0}% · {s.BytesPerSecond/1048576d:0.0} MiB/s";
+                status.Text=prefix+name+$" Â· {bar.Value:0}% Â· {s.BytesPerSecond/1048576d:0.0} MiB/s";
             });
             try{await client.Upload(volume,file.Path,false,stage,progress);done++;}
-            catch(Exception e)when(PackageInstallQueue.CanReport(e)){errors.Add(name+" — "+e.GetBaseException().Message);}
+            catch(Exception e)when(PackageInstallQueue.CanReport(e)){errors.Add(name+" â€” "+e.GetBaseException().Message);}
             finally{active=false;processed+=file.Size;}
         }
         await ReadRemote(client);
@@ -335,7 +331,7 @@ internal sealed partial class MainWindow
         if(!await Confirm("Export USB library","Save the library index on the shared USB drive?","Export"))return;
         await ReadRemote(paired);
         var path=await paired.ExportLibrary(snapshot!,Token);
-        status.Text="Saved "+path+". On the second Switch open Install Games → Import shared USB library.";
+        status.Text="Saved "+path+". On the second Switch open Install Games â†’ Import shared USB library.";
     }
     async Task DeleteMod(){
         if(Connection is not PairedSwitch paired||remote.SelectedItem is not ModEntry{CanRemove:true} mod)return;
@@ -361,7 +357,7 @@ internal sealed partial class MainWindow
         if(Connection is not PairedSwitch paired||snapshot?.DirectUploads!=true)throw new IOException("Pair over Wi-Fi with Switch Manager 0.2.63 or later for Direct Play.");
         var paths=await Files("Choose Direct Play packages",["*.nsp","*.nsz","*.xci","*.xcz"]);if(paths.Length==0)return;
         var k=RememberedKeys.Current.Open(KeyFile);var selected=new List<GameFolderPackage>();List<string> errors=[];
-        foreach(var p in paths)try{selected.Add(await Task.Run(()=>GameFolderMetadata.Read(p,k,Token)));}catch(Exception e)when(PackageInstallQueue.CanReport(e)){errors.Add(Path.GetFileName(p)+" — "+e.Message);}
+        foreach(var p in paths)try{selected.Add(await Task.Run(()=>GameFolderMetadata.Read(p,k,Token)));}catch(Exception e)when(PackageInstallQueue.CanReport(e)){errors.Add(Path.GetFileName(p)+" â€” "+e.Message);}
         var root=await paired.Browse([]);var folders=root.Any(f=>f.Folder && f.Name.Equals("Games",StringComparison.OrdinalIgnoreCase))?await paired.Browse(["Games"]):[];
         int done=0;
         foreach(var group in selected.GroupBy(p=>p.FamilyId)){
@@ -371,21 +367,28 @@ internal sealed partial class MainWindow
                 if(matches.Length>1)throw new IOException("Multiple game folders match this title.");
                 var folder=matches.FirstOrDefault()?.Name??title+suffix;
                 foreach(var part in group){
-                    string ext=Path.GetExtension(part.SourcePath).ToLowerInvariant();
-                    using var input=File.OpenRead(part.SourcePath);
-                    if(input.Length!=part.SourceLength || File.GetLastWriteTimeUtc(part.SourcePath)!=part.LastWriteUtc)throw new IOException("The package changed after selection.");
-                    using var temp=ext is ".nsz" or ".xcz"?new FileStream(Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")),FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None,262144,FileOptions.DeleteOnClose):null;
-                    string? digest=null;
-                    if(temp!=null){
-                        status.Text="Preparing "+title+"…";
-                        digest=await Task.Run(()=>{var plan=GameFolderPreparation.Open(part.SourcePath,input,k,Token)??throw new IOException("Invalid compressed package.");plan.Write(input,temp,Token,_=>{});temp.Flush();return plan.VerifyAndGetDigest(temp,Token);});
-                        ext=ext==".nsz"?".nsp":".xci";
-                    }
-                    var stream=temp??input;stream.Position=0;digest??=Convert.ToHexString(await SHA256.HashDataAsync(stream,Token)).ToLowerInvariant();stream.Position=0;
-                    var game=part.Games.OrderBy(g=>g.Id).First();await paired.SendDirect(folder,family,$"{game.Id:X16} [v{game.Version}]{ext}",stream,digest,UploadMeter(title,stream.Length),Token);
+                    var compressed=Path.GetExtension(part.SourcePath).ToLowerInvariant() is ".nsz" or ".xcz";
+                    status.Text=(compressed?"Converting on this PC · ":"Checking on this PC · ")+title;
+                    bar.Value=0;
+                    using var package=await Task.Run(()=>DirectUploadPackage.Prepare(part,k,Token),Token);
+                    long size=package.Content.Length;
+                    status.Text="Waiting for the Switch · "+title;
+                    bool active=true;
+                    var progress=new Progress<UploadSample>(s=>{
+                        if(!active)return;
+                        bar.Value=Math.Clamp(100d*s.Bytes/size,0,100);
+                        status.Text=s.DirectPlayStatus(title,size);
+                    });
+                    var game=part.Games.OrderBy(g=>g.Id).First();
+                    try{
+                        await paired.SendDirect(folder,family,$"{game.Id:X16} [v{game.Version}]{package.Extension}",
+                            package.Content,package.Digest,progress,Token,
+                            ()=>status.Text="Checking the existing file on Switch USB · "+title);
+                    }finally{active=false;}
                 }
+                status.Text="Adding "+title+" to HOME…";
                 await paired.LinkDirect(family,folder,Token);done++;
-            }catch(Exception e)when(PackageInstallQueue.CanReport(e)){errors.Add(title+" — "+e.Message);}
+            }catch(Exception e)when(PackageInstallQueue.CanReport(e)){errors.Add(title+" â€” "+e.Message);}
         }
         await ReadRemote(paired);status.Text=$"{done} games linked to HOME. "+string.Join("\n",errors);
     }

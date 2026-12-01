@@ -15,7 +15,7 @@ internal static class ReleaseNotes
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         shown = true;
-        const string changes = "Fixed an error that stopped some trimmed XCI games from opening for install or Direct Play.";
+        const string changes = "Direct Play now shows when your computer is checking a game and when it is sending it over Wi-Fi. Compressed games are ready to send sooner.";
         MessageBox.Show(owner, changes, $"What’s new in Nexus Manager for PC {Version}", MessageBoxButtons.OK,
             MessageBoxIcon.Information);
         try {

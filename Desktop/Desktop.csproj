@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
     <Product>Nexus Manager</Product>
     <AssemblyName>NexusManager</AssemblyName>
-    <Version>0.1.35</Version>
+    <Version>0.1.36</Version>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>

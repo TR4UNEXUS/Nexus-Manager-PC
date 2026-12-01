@@ -7,17 +7,20 @@ namespace Nexus.Desktop;
 internal sealed partial class PairedSwitch
 {
     internal async Task SendDirect(string folder,string family,string name,Stream input,string digest,
-        IProgress<UploadSample> progress,CancellationToken cancel)
+        IProgress<UploadSample> progress,CancellationToken cancel,Action checkingExisting)
     {
         string path=family+"/"+SwitchFolders.Part(folder)+"/"+digest+"/"+SwitchFolders.Part(name);
-        await SendFile("DIRECTFILE",path,input,progress,cancel);
+        await SendFile("DIRECTFILE",path,input,progress,cancel,checkingExisting);
     }
-    async Task SendFile(string verb,string path,Stream input,IProgress<UploadSample>? progress,CancellationToken cancel)
+    async Task SendFile(string verb,string path,Stream input,IProgress<UploadSample>? progress,CancellationToken cancel,Action? checkingExisting=null)
     {
         await Call(verb,"-",input.Length,path,async(tls,ct)=>{
             var reply=await Line(tls,ct,60);
-            if(reply=="READY")await WifiInstallProgress.Copy(input,tls,progress,ct);
-            else if(reply!="CHECKING")throw new IOException(DirectError(reply));
+            if(reply=="READY") {
+                progress?.Report(new(0,0));
+                await WifiInstallProgress.Copy(input,tls,progress,ct);
+            }else if(reply=="CHECKING")checkingExisting?.Invoke();
+            else throw new IOException(DirectError(reply));
             reply=await Line(tls,ct,3600);
             if(reply!="OK")throw new IOException(DirectError(reply));
             return true;
@@ -40,10 +43,10 @@ internal sealed partial class PairedSwitch
             var file=mod.Files[i];
             using var source=File.OpenRead(file.Local);
             if(source.Length!=file.Size)throw new IOException("Mod file changed. Select the folder again.");
-            stage.Report($"Sending {i+1} of {mod.Files.Count} · {file.Relative}");
+            stage.Report($"Sending {i+1} of {mod.Files.Count} Â· {file.Relative}");
             await SendFile("MODFILE",root+file.Hash+"/"+file.Relative,source,null,token);
         }
-        stage.Report("Registering the mod on the Switch…");
+        stage.Report("Registering the mod on the Switchâ€¦");
         await ApplyFolder("MODAPPLY",root,token);
     }
     static string DirectError(string reply)=>reply switch{

@@ -4,7 +4,7 @@ namespace Nexus.Desktop;
 
 partial class LibraryWindow
 {
-    const string SwitchImport = "Safely eject the drive in Windows and connect it to your Switch. On Nexus HATS NX1, open Switch Manager 0.2.40 or later to pick up changes. You can also choose Installed games → Import from PC. Fully restart the Switch after import.";
+    const string SwitchImport = "Safely eject the drive in Windows and connect it to your Switch. Open Nexus Manager to pick up changes, or choose Install Games → Import from PC. Fully restart the Switch after import.";
     int feedbackId;
 
     IProgress<T> Feedback<T>(int id, Action<T> update) =>

@@ -75,6 +75,23 @@ internal static class GameFolderPreparationTests
         }
         CheckCartridgeFolder(root,"plain-meta.xci",cartridge(original.Select(p=>(p.name.Replace(".cnmt.","."),p.data)).ToList()),keys,original);
         CheckTrimmedCartridge(root,original,keys);
+        var originalNsp = Path.Combine(root, "wifi-source.nsp");
+        File.WriteAllBytes(originalNsp, FormatTests.Container(false,original));
+        foreach (string name in new[]{"wifi-source.nsp","plain-meta.xci","solid.nsz","solid-sample.xcz"})
+        {
+            var part = GameFolderMetadata.Read(Path.Combine(root,name),keys,default);
+            bool compressed = Path.GetExtension(name) is ".nsz" or ".xcz";
+            string streamPath;
+            using (var upload = DirectUploadPackage.Prepare(part,keys,default))
+            {
+                streamPath = upload.Content.Name;
+                Check((streamPath != part.SourcePath) == compressed);
+                Check(upload.Extension == (name.EndsWith(".xci") || name.EndsWith(".xcz") ? ".xci" : ".nsp"));
+                Check(upload.Content.Position == 0);
+                Check(upload.Digest == Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(upload.Content)).ToLowerInvariant());
+            }
+            Check(File.Exists(part.SourcePath) && File.Exists(streamPath) != compressed);
+        }
         foreach (var name in new[]{"solid.nsz","solid-sample.xcz","blocks.nsz"})
         {
             using var source = File.OpenRead(Path.Combine(root,name));

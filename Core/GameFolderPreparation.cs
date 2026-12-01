@@ -217,6 +217,15 @@ public sealed class GameFolderPreparation
         return true;
     }
 
+    // The receiver checks its copy against this digest before committing the upload.
+    internal string WriteForUpload(Stream input, Stream output, CancellationToken token)
+    {
+        Write(input, output, token, _ => { });
+        output.Flush();
+        Require(output.Length == Length, "The temporary game file is incomplete.");
+        return Convert.ToHexString(writtenHash!).ToLowerInvariant();
+    }
+
     public void VerifyWritten(Stream output, CancellationToken token, Action<long>? progress = null)
         => VerifyAndGetDigest(output,token,progress);
 

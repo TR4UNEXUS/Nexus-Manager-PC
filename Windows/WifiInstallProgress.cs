@@ -3,7 +3,15 @@ using System.Diagnostics;
 
 namespace Nexus.Desktop;
 
-internal readonly record struct UploadSample(long Bytes, double BytesPerSecond);
+internal readonly record struct UploadSample(long Bytes, double BytesPerSecond)
+{
+    internal string DirectPlayStatus(string title, long size)
+    {
+        if (Bytes == size && BytesPerSecond == 0) return "Finishing on Switch USB · " + title;
+        string rate = BytesPerSecond > 0 ? $" · {BytesPerSecond/1048576:F1} MiB/s" : "";
+        return $"Sending over Wi-Fi · {title} · {Bytes/(double)size:P0}{rate}";
+    }
+}
 
 internal static class WifiInstallProgress
 {

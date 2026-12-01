@@ -51,7 +51,7 @@ static class Program
 }
 partial class LibraryWindow:Form
 {
-    internal const string Requirements="PC sync requires Nexus HATS NX1 (any edition) and Switch Manager 0.2.33 or later.";
+    internal const string Requirements="PC sync supports all three NX3 editions with Switch Manager 0.2.70. Earlier NX1 and NX2 setups can still sync with a compatible Manager.";
     readonly ComboBox drives=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=326};
     readonly Label keysLabel=new(){AutoSize=true};
     readonly Label status=new(){Dock=DockStyle.Fill,AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft};
