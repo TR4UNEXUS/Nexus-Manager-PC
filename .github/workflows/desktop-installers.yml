@@ -68,8 +68,8 @@ jobs:
           app="/Applications/Nexus Manager.app/Contents/MacOS"
           lipo -verify_arch "${{ matrix.arch }}" "$app/NexusManager"
           "$app/NexusManager" --smoke-test
-          "$app/Disk/NexusDisk" --self-test
-          otool -L "$app/nexus-mtp"
+          "$app/../Resources/runtime/Disk/NexusDisk" --self-test
+          otool -L "$app/../Resources/runtime/nexus-mtp"
       - uses: actions/upload-artifact@v4
         with:
           name: Nexus-Manager-${{ matrix.rid }}

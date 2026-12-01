@@ -13,9 +13,10 @@
     <PackageReference Include="Avalonia.Desktop" Version="12.1.4" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.4" />
     <ProjectReference Include="../Core/Core.csproj" />
-    <Compile Include="../Core/VolumeSpace.cs;../Windows/PairedSwitch.cs;../Windows/PairedDirectPlay.cs;../Windows/SwitchConnection.cs;../Windows/WifiInstallProgress.cs;../Windows/CompressionJob.cs" />
+    <Compile Include="../Core/VolumeSpace.cs;../Windows/GameCatalog.cs;../Windows/PairedSwitch.cs;../Windows/PairedDirectPlay.cs;../Windows/SwitchConnection.cs;../Windows/WifiInstallProgress.cs;../Windows/CompressionJob.cs" />
     <Compile Include="../Hats/*.cs" Exclude="../Hats/WindowsVolumes.cs;../Hats/FormatElevation.cs;../Hats/StorageDeviceInfo.cs" />
     <EmbeddedResource Include="../Hats/catalog.json;../Hats/hats-exclusions.json" LogicalName="Hats.Core.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../Windows/Catalog/game-details.json.gz" LogicalName="Nexus.GameDetails" />
     <AvaloniaResource Include="../Formatter/AppIcon.png" Link="Assets/nexus.png" />
     <None Include="../LICENSE;../THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

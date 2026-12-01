@@ -121,7 +121,7 @@ internal sealed partial class MainWindow
             finally{tmp.Delete(true);}
             result="Review the removal in Switch Manager.";
         }
-        await ReadRemote(client);status.Text=result;
+        await ReadRemote(client);status.Text=result switch { "DONE" or "DONE-RECONNECT"=>"Removed "+row.Name+". Saved progress was kept.", "BUSY"=>"The Switch is busy. Try again after the current operation.", _=>result };
     }
     async Task SendDirect()
     {

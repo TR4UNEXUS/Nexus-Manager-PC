@@ -38,6 +38,6 @@ internal sealed partial class MainWindow
         var action=await Choice("USB Formatter",disk.ToString(),items);if(action==null)return;
         var mode=Array.IndexOf(items,action) switch{0=>"inspect",1=>"keep-mbr",2=>"keep-gpt",3=>"recover",4=>"erase-mbr",5=>"erase-gpt",_=>"erase-fat32"};
         if(mode!="inspect"&&!await Confirm(mode.StartsWith("erase")?"Erase entire drive":"Update drive",mode.StartsWith("erase")?$"Permanently erase ALL files and partitions on {disk}?\n\n{action}":$"{action} on {disk}? Keep the drive connected until completion.","Continue"))return;
-        status.Text="Working on "+disk.Name+"…";var result=await Formatter(mode,disk.Device,disk.Key);await FindVolumes();status.Text=result;
+        canCancel=false;status.Text="Working on "+disk.Name+"…";var result=await Formatter(mode,disk.Device,disk.Key);await FindVolumes();status.Text=result;
     }
 }

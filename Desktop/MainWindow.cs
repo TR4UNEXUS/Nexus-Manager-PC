@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
@@ -18,10 +19,11 @@ internal sealed partial class MainWindow : Window
     readonly ProgressBar bar = new() { Minimum=0, Maximum=100, Height=4 };
     readonly CancellationTokenSource lifetime = new();
     CancellationTokenSource? job;
-    bool busy;
+    bool busy, canCancel=true;
+    DateTime nextReconnect;
     readonly ComboBox targets = new() { MinWidth=225, PlaceholderText="Select a USB drive or SD card" };
     readonly TextBlock keysLabel = new() { VerticalAlignment=VerticalAlignment.Center };
-    readonly ListBox library = new();
+    readonly ListBox library = new(){SelectionMode=SelectionMode.Multiple};
     readonly TextBlock details = new() { TextWrapping=TextWrapping.Wrap };
     Volume Target => targets.SelectedItem is Volume item ? item : throw new IOException("Select your USB drive or SD card first.");
     string KeyFile => RememberedKeys.Current.Location is string f && File.Exists(f) ? f : throw new IOException("Choose your prod.keys file first.");
@@ -36,19 +38,29 @@ internal sealed partial class MainWindow : Window
         var logo = new Bitmap(image);
         var heading = Row(new Image {Source=logo,Width=43,Height=43}, new TextBlock { Text="Nexus Manager",FontSize=28,FontWeight=FontWeight.Bold,VerticalAlignment=VerticalAlignment.Center });
         var header=Stack(heading,Row(targets,Button("Find drives",FindVolumes),Button("Choose volume…",ChooseVolume),Button("Choose keys…",ChooseKeys),keysLabel));
-        var footer=Stack(bar,status);
+        var cancel=new Button{Content="Cancel",IsVisible=false};
+        cancel.Click+=(_,_)=>job?.Cancel();
+        var footer=Stack(bar,Row(cancel,status));
+        var pulse=new DispatcherTimer{Interval=TimeSpan.FromSeconds(4)};
+        pulse.Tick+=async (_,_)=>{
+            cancel.IsVisible=busy && job!=null && canCancel;
+            if(!smoke && !busy && link==null && WifiTrust.Load()!=null && DateTime.UtcNow>=nextReconnect){
+                nextReconnect=DateTime.UtcNow.AddSeconds(15);await Run(Connect);
+            }
+        };if(!smoke)pulse.Start();Closed+=(_,_)=>pulse.Stop();
         var frame = new DockPanel {Margin=new Thickness(20),LastChildFill=true};
         DockPanel.SetDock(header,Dock.Top); DockPanel.SetDock(footer,Dock.Bottom);
         frame.Children.Add(header);frame.Children.Add(footer);frame.Children.Add(tabs);Content=frame;
         targets.ItemTemplate = new FuncDataTemplate<Volume>((v,_)=> new TextBlock {Text=v==null?"":$"{v.Root}  ·  {v.Format}"});
         targets.SelectionChanged += (_,_)=>{ library.ItemsSource=null; details.Text=""; };
-        tabs.ItemsSource=new[]{Tab("USB library",LibraryPage()),Tab("Install games",InstallPage()),Tab("Direct Play",DirectPage()),Tab("Connected Switch",ConnectedPage()),Tab("HATS installer",HatsPage()),Tab("Drive tools",ToolsPage())};
+        tabs.ItemsSource=new[]{Tab("USB library",LibraryPage()),Tab("Install games",QueuePage(false)),Tab("Direct Play",QueuePage(true)),Tab("Connected Switch",ConnectedPage()),Tab("HATS installer",HatsPage()),Tab("Drive tools",ToolsPage())};
         keysLabel.Text=File.Exists(RememberedKeys.Current.Location) ? "Keys selected" : "No keys selected";
         Closing += (_,e)=>{ if(busy){ e.Cancel=true;status.Text="Wait for the current operation to finish before closing."; } };
         Closed += (_,_)=>{ lifetime.Cancel(); logo.Dispose(); };
         if (!smoke) Opened+=async (_,_)=>await Run(async ()=>{
             await FindVolumes();
             if (targets.SelectedItem!=null && File.Exists(RememberedKeys.Current.Location)) await RefreshLibrary();
+            try { await Updates(false); } catch(HttpRequestException) { }
             if (WifiTrust.Load()!=null) await Connect();
         });
     }
@@ -81,7 +93,7 @@ internal sealed partial class MainWindow : Window
     async Task Run(Func<Task> action)
     {
         if(busy)return;
-        busy=true; tabs.IsEnabled=false; targets.IsEnabled=false;
+        busy=true; canCancel=true; tabs.IsEnabled=false; targets.IsEnabled=false;
         using var ct=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);job=ct;
         try { await action(); }
         catch(OperationCanceledException) { status.Text="Cancelled."; }
@@ -139,7 +151,7 @@ internal sealed partial class MainWindow : Window
             var art=new Image {Width=42,Height=42}; if(f.Icon is {Length:>0} data)try{using var s=new MemoryStream(data);var b=new Bitmap(s);art.Source=b;art.DetachedFromVisualTree+=(_,_)=>{art.Source=null;b.Dispose();};} catch(ArgumentException){}
             return Row(art,Stack(new TextBlock{Text=f.Name,FontWeight=FontWeight.Bold},Hint($"{f.Id:X16}  ·  {Size(f.Bytes)}  ·  {(f.DirectFolder==null?"Installed":"Direct Play")}")));
         });
-        library.SelectionChanged+=(_,_)=>{details.Text=library.SelectedItem is Family f?string.Join("\n",f.Members.Select(m=>$"{m.Metadata.Game.Kind}  ·  {m.DisplayVersion??("v"+m.Metadata.Game.Version)}  ·  {Size(m.Bytes)}")):"";};
+        library.SelectionChanged+=(_,_)=>{details.Text=library.SelectedItem is Family f?string.Join("\n",f.Members.Select(m=>$"{m.Metadata.Game.Kind}  ·  {m.DisplayVersion??("v"+m.Metadata.Game.Version)}  ·  {Size(m.Bytes)}"))+"\n"+(GameCatalog.Get(f.Id)?.ElementAtOrDefault(1)??""):"";};
         var body=new DockPanel();DockPanel.SetDock(details,Dock.Bottom);body.Children.Add(details);body.Children.Add(library);
         return Page(Stack(Row(Button("Refresh",RefreshLibrary),Button("Create Switch import",MakeImport),Button("Scan savings",()=>Compress(false)),Button("Compress",()=>Compress(true)),Button("Delete…",Delete))),body);
     }
@@ -149,43 +161,45 @@ internal sealed partial class MainWindow : Window
         var v=Target;var key=KeyFile;status.Text="Reading the USB library…";
         var games=await Task.Run(()=>{
             v.Check();var k=Packages.OpenKeys(key);var list=Library.Scan(v.Root,k,Token).Games;
-            var folders=new GameFolderWriter(v.Root,p=>GameFolderMetadata.Read(p,k,Token),Token,v.Check);
+            var folders=new GameFolderWriter(v.Root,p=>GameFolderMetadata.Read(p,k,Token,artwork:true),Token,v.Check);
             list.AddRange(folders.ReadLibrary());return list.OrderBy(g=>g.Name).ToList();
         });
         library.ItemsSource=games;status.Text=$"{games.Count} games on {v.Root}";
     }
     async Task MakeImport()
     {
-        var v=Target;var g=Selected;var k=Packages.OpenKeys(KeyFile);
-        var report=await Task.Run(()=>Library.CreateImports(v.Root,[g],k,Token,v.Check));
-        status.Text=report.Errors.Count>0?string.Join("\n",report.Errors):$"Import ready for {g.Name}. Open Manager on your Switch with the drive connected.";
+        var v=Target;var selected=library.SelectedItems!.Cast<Family>().ToList();if(selected.Count==0)throw new IOException("Select one or more games.");var k=Packages.OpenKeys(KeyFile);
+        var report=await Task.Run(()=>Library.CreateImports(v.Root,selected,k,Token,v.Check));
+        status.Text=report.Errors.Count>0?string.Join("\n",report.Errors):$"{report.Ready} imports ready. Open Manager on your Switch with the drive connected.";
     }
     async Task Delete()
     {
-        var g=Selected;var v=Target;var k=Packages.OpenKeys(KeyFile);
-        if(g.DirectFolder!=null)throw new IOException("Use Switch Manager to unlink a Direct Play folder.");
-        if(!await Confirm("Delete game",$"Remove {g.Name} and its unshared game files from {v.Root}? Your Switch saves are kept.","Delete game"))return;
-        var result=await Task.Run(()=>Library.Delete(v.Root,k,g,Token,v.Check));
-        await RefreshLibrary();status.Text=$"Removed {result.Files} files and freed {Size(result.Bytes)}. Switch sync is ready.";
+        var games=library.SelectedItems!.Cast<Family>().ToList();var v=Target;var k=Packages.OpenKeys(KeyFile);
+        if(games.Count==0)throw new IOException("Select one or more installed games.");
+        if(games.Any(g=>g.DirectFolder!=null))throw new IOException("Use Switch Manager to unlink a Direct Play folder.");
+        if(!await Confirm("Delete selected games",$"Remove {games.Count} selected game(s) and their unshared files from {v.Root}? Your Switch saves are kept.\n\n"+string.Join("\n",games.Select(g=>g.Name)),"Delete selected"))return;
+        long total=0;foreach(var game in games){var result=await Task.Run(()=>Library.Delete(v.Root,k,game,Token,v.Check));total+=result.Bytes;}
+        await RefreshLibrary();status.Text=$"Freed {Size(total)}. Switch sync is ready.";
     }
-    Control InstallPage()=>Stack(Hint("Install packages on the selected USB drive, then open Switch Manager to import them."),Button("Choose packages to install…",Install));
-    Control DirectPage()=>Stack(Hint("Copy games into named folders on USB. Manager prepares NSZ as NSP and XCZ as XCI and writes a Switch import."),Button("Copy to USB…",Direct));
     async Task Install()
     {
-        var v=Target;var k=Packages.OpenKeys(KeyFile);var files=await Files("Choose game packages",["*.nsp","*.nsz","*.nsx","*.xci","*.xcz"]);
+        var v=Target;var keyFile=KeyFile;var k=Packages.OpenKeys(keyFile);var files=normalFiles.Select(f=>f.Path).ToArray(); bool compress=compressInstall.IsChecked==true;
         if(files.Length==0)return;
-        var meter=ActivityMeter();var queue=new PackageInstallQueue(files);status.Text="Reading packages…";
+        var note=new Progress<string>(s=>status.Text=s);var meter=ActivityMeter();var queue=new PackageInstallQueue(files);status.Text="Reading packages…";
         await Task.Run(async ()=>{
             var packages=queue.Inspect(p=>Packages.Inspect(p,k,Token),Token);
-            await queue.InstallAsync(PackageInstallQueue.Groups(packages,false),(g,_)=>{
-                Installer.Write(v.Root,g.Packages,meter,Token,v.Check,updateKeys:k);return Task.CompletedTask;
+            await queue.InstallAsync(PackageInstallQueue.Groups(packages,compress),async (g,_)=>{
+                using var conversion=compress?new CompressionJob():null;
+                var prepared=conversion!=null?await conversion.Convert(g.Packages,keyFile,note,Token):g.Packages;
+                Installer.Write(v.Root,prepared,meter,Token,v.Check,updateKeys:k);
             },v.Check,Token);
         });
-        await RefreshLibrary();status.Text=queue.Report(null);
+        foreach(var f in normalFiles.Where(f=>queue.Installed.Contains(f.Path)).ToArray())normalFiles.Remove(f);
+        var report=queue.Report(null);StoreReport(report);await RefreshLibrary();status.Text=report;
     }
     async Task Direct()
     {
-        var v=Target;var k=Packages.OpenKeys(KeyFile);var files=await Files("Choose Direct Play packages",["*.nsp","*.nsz","*.xci","*.xcz"]);
+        var v=Target;var k=Packages.OpenKeys(KeyFile);var files=directFiles.Select(f=>f.Path).ToArray();
         if(files.Length==0)return;
         var meter=ActivityMeter();var failures=new List<string>();
         var result=await Task.Run(()=>{
@@ -194,6 +208,7 @@ internal sealed partial class MainWindow : Window
             foreach(var p in files)try{picked.Add(Inspect(p));}catch(Exception e)when(PackageInstallQueue.CanReport(e)){failures.Add(Path.GetFileName(p)+" — "+e.Message);}
             return new GameFolderWriter(v.Root,Inspect,Token,v.Check,(p,s,t)=>GameFolderPreparation.Open(p,s,k,t)).Copy(picked,meter);
         });
+        foreach(var f in directFiles.Where(f=>result.Copied.Contains(f.Path)||result.Reused.Contains(f.Path)).ToArray())directFiles.Remove(f);
         await RefreshLibrary();failures.AddRange(result.Failures.Select(f=>Path.GetFileName(f.Path)+" — "+f.Reason));
         status.Text=$"{result.Copied.Count} copied · {result.Reused.Count} reused. "+string.Join("\n",failures.Concat(result.CleanupNotes));
     }

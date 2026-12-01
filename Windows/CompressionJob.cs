@@ -97,7 +97,7 @@ internal sealed class CompressionJob : IDisposable
         string? mode=null,IReadOnlyList<Compression.Entry>? entries=null,Action<CompressionUpdate>? report=null){
         token.ThrowIfCancellationRequested();
         string engine = Path.Combine(AppContext.BaseDirectory,"Compression", OperatingSystem.IsWindows() ? "NexusCompressionHost.exe" : "NexusCompressionHost");
-        if (!File.Exists(engine)) throw new IOException("Extract the complete Windows download, including its Compression folder.");
+        if (!File.Exists(engine)) throw new IOException("Reinstall Nexus Manager to restore the compression engine.");
         string output = Directory.CreateDirectory(Path.Combine(folder,mode??"output")).FullName;
         var start = new ProcessStartInfo(engine) {
             UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,

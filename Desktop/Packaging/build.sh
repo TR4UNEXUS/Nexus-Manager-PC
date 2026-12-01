@@ -11,7 +11,8 @@ version=$(dotnet msbuild Desktop/Desktop.csproj -getProperty:Version)
 case "$rid" in
   osx-x64|osx-arm64)
     root="$stage/root/Applications/Nexus Manager.app/Contents"
-    payload="$root/MacOS"; mkdir -p "$payload" "$root/Frameworks" "$root/Resources";;
+    payload="$root/Resources/runtime"; mkdir -p "$payload" "$root/Frameworks" "$root/MacOS";
+    cc -O2 Desktop/Packaging/mac-launcher.c -o "$root/MacOS/NexusManager";;
   linux-x64|linux-arm64)
     root="$stage/root"
     payload="$root/opt/nexus-manager"; mkdir -p "$payload";;
@@ -52,7 +53,7 @@ EOF
   dpkg-deb --root-owner-group -Zxz -z3 --build "$root" "$destination/Nexus-Manager-linux-$arch.deb"
 else
   arch=Intel; [[ "$rid" == osx-arm64 ]] && arch=Apple-Silicon
-  dylibbundler -od -b -x "$payload/nexus-mtp" -d "$root/Frameworks/" -p '@executable_path/../Frameworks/'
+  dylibbundler -od -b -x "$payload/nexus-mtp" -d "$root/Frameworks/" -p '@executable_path/../../Frameworks/'
   for size in 16 32 128 256 512; do
     mkdir -p "$stage/Nexus.iconset"
     sips -s format png -z "$size" "$size" Formatter/AppIcon.png --out "$stage/Nexus.iconset/icon_${size}x${size}.png" >/dev/null

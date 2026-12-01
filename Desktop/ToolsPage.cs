@@ -28,7 +28,7 @@ internal sealed partial class MainWindow
         string backup=Path.Combine(parent,"Nexus-HATS-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")[..6]);
         if(Paths.Overlap(volume.Root,parent))throw new IOException("Choose a backup folder outside the SD card.");
         if(!await Confirm("Install HATS",$"Install {selected} at {volume.Root}?\n\nBackup: {backup}","Install pack"))return;
-        var engine=new Hats.Core.Installer();IProgress<JobProgress> meter=new Progress<JobProgress>(p=>{status.Text=p.Phase;bar.Value=p.Percent;});
+        var engine=new Hats.Core.Installer();IProgress<JobProgress> meter=new Progress<JobProgress>(p=>{status.Text=p.Phase;bar.Value=p.Percent;canCancel=p.CanCancel;});
         await Task.Run(async()=>{
             if(selected is LocalPack local)await engine.RunLocalAsync(local,volume.Root,backup,[],_=>{},meter.Report,Token,volume.Check);
             else await engine.RunAsync(hatsRelease!,(PackAsset)selected,volume.Root,backup,[],_=>{},meter.Report,Token,volume.Check);
