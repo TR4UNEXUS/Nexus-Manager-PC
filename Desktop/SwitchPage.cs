@@ -127,7 +127,7 @@ internal sealed partial class MainWindow
     {
         if(Connection is not PairedSwitch paired||snapshot?.DirectUploads!=true)throw new IOException("Pair over Wi-Fi with Switch Manager 0.2.63 or later for Direct Play.");
         var paths=await Files("Choose Direct Play packages",["*.nsp","*.nsz","*.xci","*.xcz"]);if(paths.Length==0)return;
-        var k=Packages.OpenKeys(KeyFile);var selected=new List<GameFolderPackage>();List<string> errors=[];
+        var k=RememberedKeys.Current.Open(KeyFile);var selected=new List<GameFolderPackage>();List<string> errors=[];
         foreach(var p in paths)try{selected.Add(await Task.Run(()=>GameFolderMetadata.Read(p,k,Token)));}catch(Exception e)when(PackageInstallQueue.CanReport(e)){errors.Add(Path.GetFileName(p)+" — "+e.Message);}
         var root=await paired.Browse([]);var folders=root.Any(f=>f.Folder && f.Name.Equals("Games",StringComparison.OrdinalIgnoreCase))?await paired.Browse(["Games"]):[];
         int done=0;

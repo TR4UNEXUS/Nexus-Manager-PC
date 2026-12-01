@@ -10,7 +10,7 @@ The Linux and Mac editions share the same Nexus desktop interface. Choose the ma
 
 Download the installer archive for your platform from a successful [Linux and macOS installers build](https://github.com/TR4UNEXUS/Nexus-Manager-PC/actions/workflows/desktop-installers.yml), extract it, and open the package. On Ubuntu you can also run `sudo apt install ./Nexus-Manager-linux-amd64.deb` from the download folder. The Mac packages use ad-hoc app signing. They require approval in System Settings if Gatekeeper asks.
 
-Select your mounted game drive and your local prod.keys. The app remembers the key file’s location. Choose **Connected Switch** for Wi-Fi pairing, FTP or a USB cable. **Drive tools** includes the formatter and library recovery. The formatter verifies the identity of external media and requests system permission before writing. Drives that do not expose a stable hardware identity can still be used for game transfers.
+Select your mounted game drive and your local prod.keys. The app encrypts a local copy using macOS Keychain or your Linux desktop keyring. If your keyring is unavailable, you can choose to remember just the original file’s location. Choose **Connected Switch** for Wi-Fi pairing, FTP or a USB cable. **Drive tools** includes the formatter and library recovery. The formatter verifies the identity of external media and requests system permission before writing. Drives that do not expose a stable hardware identity can still be used for game transfers.
 
 ![Nexus Manager for PC showing installed USB games, their sizes, and estimated compression savings](docs/screenshots/usb-library.png)
 

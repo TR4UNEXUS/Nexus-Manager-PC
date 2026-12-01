@@ -47,13 +47,22 @@ Package: nexus-manager
 Version: $version
 Architecture: $arch
 Maintainer: TR4UNEXUS <noreply@users.noreply.github.com>
-Depends: libc6, libfontconfig1, libx11-6, libxext6, libxrandr2, libice6, libsm6, libxi6, libxcursor1, libgl1, libmtp9 | libmtp9t64, libicu74 | libicu76 | libicu72 | libicu78, libssl3 | libssl3t64, usbutils, util-linux, parted, dosfstools, pkexec, udev
+Depends: libc6, libfontconfig1, libx11-6, libxext6, libxrandr2, libice6, libsm6, libxi6, libxcursor1, libgl1, libmtp9 | libmtp9t64, libicu74 | libicu76 | libicu72 | libicu78, libssl3 | libssl3t64, usbutils, util-linux, parted, dosfstools, pkexec, udev, libsecret-tools
 Description: Nexus Manager for Switch USB libraries and transfers
 EOF
   dpkg-deb --root-owner-group -Zxz -z3 --build "$root" "$destination/Nexus-Manager-linux-$arch.deb"
 else
   arch=Intel; [[ "$rid" == osx-arm64 ]] && arch=Apple-Silicon
   dylibbundler -od -b -x "$payload/nexus-mtp" -d "$root/Frameworks/" -p '@executable_path/../../Frameworks/'
+  mkdir -p "$root/Resources/licenses"
+  for dependency in libmtp libusb libusb-compat jpeg-turbo libgcrypt libgpg-error gettext libiconv; do
+    cellar="$(brew --prefix "$dependency" 2>/dev/null || true)"
+    if [[ -d "$cellar" ]]; then
+      find -L "$cellar" -maxdepth 2 -type f \( -name 'COPYING*' -o -name 'LICENSE*' \) -print | while IFS= read -r license; do
+        cp "$license" "$root/Resources/licenses/$dependency-$(basename "$license")"
+      done
+    fi
+  done
   for size in 16 32 128 256 512; do
     mkdir -p "$stage/Nexus.iconset"
     sips -s format png -z "$size" "$size" Formatter/AppIcon.png --out "$stage/Nexus.iconset/icon_${size}x${size}.png" >/dev/null
@@ -82,3 +91,4 @@ EOF
   codesign --verify --strict "$stage/root/Applications/Nexus Manager.app"
   pkgbuild --root "$stage/root" --identifier io.github.tr4unexus.nexusmanager.pkg --version "$version" --install-location / "$destination/Nexus-Manager-macOS-$arch.pkg"
 fi
+

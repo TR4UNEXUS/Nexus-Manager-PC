@@ -12,6 +12,16 @@ internal static class NexusCompressionHost
         Keyset? keys = null;
         try
         {
+            if (args is ["--self-test"]) {
+                byte[] input = Enumerable.Range(0, 65536).Select(i => (byte)(i % 43)).ToArray();
+                var packed = new byte[input.Length + 512];
+                var unpacked = new byte[input.Length];
+                int encodedLength = new Lz4Encoder().Compress(input, 0, input.Length, packed, 0, packed.Length, 4);
+                if (encodedLength <= 0 || encodedLength >= input.Length ||
+                    Lz4Decoder.Decode(packed, 0, encodedLength, unpacked, 0, unpacked.Length) != input.Length ||
+                    !input.SequenceEqual(unpacked)) throw new IOException("Compression round trip failed.");
+                Console.WriteLine("Compression engine verified."); return 0;
+            }
             if (args.Length < 2 || !Console.IsInputRedirected)
                 throw new IOException("Start compression from Nexus Manager for PC.");
             var output = Path.GetFullPath(args[0]);
@@ -136,3 +146,4 @@ internal sealed class DesktopSink : IUiSink
         Console.WriteLine("NEXUS-PROGRESS "+System.Text.Json.JsonSerializer.Serialize(new {Stage=stage,Fraction=fraction}));
     }
 }
+

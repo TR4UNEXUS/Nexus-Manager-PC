@@ -10,7 +10,14 @@ namespace Nexus.Desktop;
 internal class Program
 {
     [STAThread]
-    static int Main(string[] args) => AppBuilder.Configure<ManagerApp>().UsePlatformDetect().StartWithClassicDesktopLifetime(args);
+    static int Main(string[] args)
+    {
+        if(args is ["--check-volume",var path]){
+            var volume=Volume.Select(path);volume.Check();Console.WriteLine($"{volume.Format}  {volume.Capacity} bytes");
+            try { Volume.Select(Path.Combine(volume.Root,"not-a-volume"));return 1; } catch(IOException){return 0;}
+        }
+        return AppBuilder.Configure<ManagerApp>().UsePlatformDetect().StartWithClassicDesktopLifetime(args);
+    }
 }
 internal sealed class ManagerApp : Application
 {
@@ -25,7 +32,7 @@ internal sealed class ManagerApp : Application
             bool smoke = desktop.Args?.Contains("--smoke-test") == true;
             var window = new MainWindow(smoke);
             desktop.MainWindow = window;
-            if (smoke) window.Opened += (_,_) => DispatcherTimer.RunOnce(() => desktop.Shutdown(window.IsVisible && window.Bounds.Width > 500 ? 0 : 1),TimeSpan.FromMilliseconds(850));
+            if (smoke) window.Opened += (_,_) => DispatcherTimer.RunOnce(() => desktop.Shutdown(window.CheckWindow()),TimeSpan.FromMilliseconds(850));
         }
         base.OnFrameworkInitializationCompleted();
     }

@@ -18,6 +18,7 @@ static LIBMTP_file_t *lookup(LIBMTP_mtpdevice_t *d,uint32_t storage,uint32_t par
     stop("An item on the Switch could not be found.");return NULL;
 }
 int main(int argc,char **argv) {
+    if(argc==2 && !strcmp(argv[1],"--self-test")) { LIBMTP_Init(); return LIBMTP_Get_Filetype_Description(LIBMTP_FILETYPE_FOLDER) ? 0 : 1; }
     if(argc<4)return 2;
     LIBMTP_Init();LIBMTP_raw_device_t *raw=NULL;int count=0;
     if(LIBMTP_Detect_Raw_Devices(&raw,&count)!=LIBMTP_ERROR_NONE || count!=1)

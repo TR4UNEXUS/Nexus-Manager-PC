@@ -9,10 +9,11 @@ namespace Nexus.Desktop;
 internal static class Preferences
 {
     static string DirectoryPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NexusManagerPC");
-    public static string? Read(string name)
+    public static string FilePath(string name)=>Path.Combine(DirectoryPath,name);
+    public static string? Read(string name,int limit=8192)
     {
         var path = Path.Combine(DirectoryPath, name);
-        return File.Exists(path) && new FileInfo(path).Length < 8192 ? File.ReadAllText(path) : null;
+        return File.Exists(path) && new FileInfo(path).Length <= limit ? File.ReadAllText(path) : null;
     }
 
     public static void Write(string name, string value)
@@ -39,9 +40,21 @@ internal static class Preferences
 internal sealed class RememberedKeys
 {
     public static RememberedKeys Current { get; } = new();
-    public string? Location => Preferences.Read("key-location");
-    public KeySet Open(string path) => Packages.OpenKeys(path);
-    public byte[] ReadForCompression(string path)
+    public string? Location => File.Exists(Preferences.FilePath("prod-keys.v1")) ? Preferences.FilePath("prod-keys.v1") : Preferences.Read("key-location");
+    public KeySet Open(string path)
+    {
+        if(path!=Preferences.FilePath("prod-keys.v1"))return Packages.OpenKeys(path);
+        var bytes=KeyVault.Read();
+        try{
+            using var input=new MemoryStream(bytes,false);
+            var keys=KeySet.CreateDefaultKeySet();
+            ExternalKeyReader.ReadMainKeys(keys,input,KeySet.CreateKeyInfoList(),null);
+            if(keys.HeaderKey.IsZeros())throw new InvalidDataException("Invalid saved keys.");
+            return keys;
+        }finally{System.Security.Cryptography.CryptographicOperations.ZeroMemory(bytes);}
+    }
+    public byte[] ReadForCompression(string path) => path==Preferences.FilePath("prod-keys.v1")?KeyVault.Read():ReadBounded(path);
+    public static byte[] ReadBounded(string path)
     {
         using var file = File.OpenRead(path);
         if (file.Length is <= 0 or > 4198400) throw new InvalidDataException("Choose a valid prod.keys file.");
@@ -76,7 +89,7 @@ internal sealed record Volume(string Root, string Format, long Capacity, uint De
         FileStatus value;
         int result = OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.X64
             ? DarwinIntelStat(path,out value) : Stat(path,out value);
-        if (result != 0) throw new IOException("The selected volume is unavailable.");
+        if (result != 0) throw new InstallDestinationException("The selected drive is no longer mounted. Reconnect it before continuing.");
         return value.Device;
     }
 

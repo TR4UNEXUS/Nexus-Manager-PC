@@ -38,7 +38,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y libmtp-dev pkg-config xvfb xauth
+          sudo apt-get install -y libmtp-dev pkg-config xvfb xauth exfatprogs
       - name: Install macOS build dependencies
         if: runner.os == 'macOS'
         run: brew install libmtp dylibbundler pkg-config
@@ -59,6 +59,14 @@ jobs:
           sudo apt-get install -y ./dist/*.deb
           xvfb-run -a /usr/bin/nexus-manager --smoke-test
           /opt/nexus-manager/Disk/NexusDisk --self-test
+          /opt/nexus-manager/Compression/NexusCompressionHost --self-test
+          /opt/nexus-manager/nexus-mtp --self-test
+          truncate -s 256M "$RUNNER_TEMP/nexus-ci.img"
+          mkfs.exfat "$RUNNER_TEMP/nexus-ci.img"
+          mkdir "$RUNNER_TEMP/usb-volume"
+          sudo mount -o loop "$RUNNER_TEMP/nexus-ci.img" "$RUNNER_TEMP/usb-volume"
+          trap 'sudo umount "$RUNNER_TEMP/usb-volume"' EXIT
+          /usr/bin/nexus-manager --check-volume "$RUNNER_TEMP/usb-volume"
           ldd /opt/nexus-manager/nexus-mtp | tee "$RUNNER_TEMP/mtp-libs"
           ! grep -q 'not found' "$RUNNER_TEMP/mtp-libs"
       - name: Install and launch on macOS
@@ -66,9 +74,15 @@ jobs:
         run: |
           for pkg in dist/*.pkg; do sudo installer -pkg "$pkg" -target /; done
           app="/Applications/Nexus Manager.app/Contents/MacOS"
-          lipo -verify_arch "${{ matrix.arch }}" "$app/NexusManager"
+          lipo "$app/NexusManager" -verify_arch "${{ matrix.arch }}"
           "$app/NexusManager" --smoke-test
           "$app/../Resources/runtime/Disk/NexusDisk" --self-test
+          "$app/../Resources/runtime/Compression/NexusCompressionHost" --self-test
+          "$app/../Resources/runtime/nexus-mtp" --self-test
+          hdiutil create -quiet -size 256m -fs ExFAT -volname NEXUSCI "$RUNNER_TEMP/nexus-ci.dmg"
+          hdiutil attach -quiet -nobrowse "$RUNNER_TEMP/nexus-ci.dmg"
+          trap 'hdiutil detach /Volumes/NEXUSCI' EXIT
+          "$app/NexusManager" --check-volume /Volumes/NEXUSCI
           otool -L "$app/../Resources/runtime/nexus-mtp"
       - uses: actions/upload-artifact@v4
         with:

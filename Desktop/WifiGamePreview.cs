@@ -13,7 +13,7 @@ internal sealed record WifiGamePreview(string Name, byte[] Icon)
         byte[] icon = [];
         if (RememberedKeys.Current.Location is string location && File.Exists(location)) {
             try {
-                var meta = await Task.Run(() => GameFolderMetadata.Read(path, Packages.OpenKeys(location), cancel, artwork:true),cancel);
+                var meta = await Task.Run(() => GameFolderMetadata.Read(path, RememberedKeys.Current.Open(location), cancel, artwork:true),cancel);
                 name = meta.Title ?? name;
                 if (meta.Control?.Icon is { Length: > 2 and <= 131072 } jpg && jpg[0]==0xff && jpg[1]==0xd8) icon=jpg;
             } catch(Exception e) when (PackageInstallQueue.CanReport(e)) { /* Optional preview. */ }

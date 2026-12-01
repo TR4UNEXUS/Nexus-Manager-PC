@@ -98,10 +98,12 @@ internal static class Program
         try{
             using var file=File.Open(Path.Combine(directory.FullName,"disk.img"),FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);
             file.SetLength(1024L*1024*1024);var disk=new Blocks(file.SafeFileHandle,(ulong)file.Length,512);
-            var plan=ManagedExFat.Plan(disk.Length,512,"MBR","NEXUS_USB",Guid.NewGuid(),Guid.NewGuid(),1);
+            var plan=ManagedExFat.Plan(disk.Length,512,"GPT","NEXUS_USB",Guid.NewGuid(),Guid.NewGuid(),1);
             ManagedExFat.Format(disk,plan,()=>{},_=>{});
             var journal=Path.Combine(directory.FullName,"preview.nxcv");
-            Console.WriteLine(ConvertDisk(disk,"MBR","MBR",plan.DataOffset,plan.DataSize,journal,new byte[32],true));
+            Console.WriteLine(ConvertDisk(disk,"GPT","GPT",plan.DataOffset,plan.DataSize,journal,new byte[32],true));
+            Console.WriteLine(ConvertDisk(disk,"GPT","MBR",plan.DataOffset,plan.DataSize,journal,new byte[32],false));
+            Console.WriteLine(ConvertDisk(disk,"MBR","GPT",plan.DataOffset,plan.DataSize,journal,new byte[32],false));
             // MBR formatted to the end of a device may lack room for the secondary GPT.
             // Exercise journal apply and recovery independently of that eligibility decision.
             byte[] initial=disk.Read(512,512);var next=(byte[])initial.Clone();next[0]^=1;

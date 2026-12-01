@@ -36,7 +36,7 @@ internal sealed partial class MainWindow
     }
     async Task Compress(bool write)
     {
-        var target=Target;var game=Selected;var path=KeyFile;var keys=Packages.OpenKeys(path);
+        var target=Target;var game=Selected;var path=KeyFile;var keys=RememberedKeys.Current.Open(path);
         if(game.DirectFolder!=null)throw new IOException("Choose an installed game to scan or compress.");
         using var task=new CompressionJob();var note=new Progress<string>(s=>status.Text=s);
         var meter=new Progress<CompressionUpdate>(p=>{status.Text=p.Stage;if(p.Fraction!=null)bar.Value=100*p.Fraction.Value;});
@@ -66,7 +66,7 @@ internal sealed partial class MainWindow
     }
     Control ToolsPage()=>Stack(Hint("Inspect your USB drive, recover an interrupted install, or check for a desktop update."),
         Row(Button("Drive details",InspectDrive),Button("Recover library",Recover),Button("USB Formatter…",OpenFormatter)),
-        Row(Button("Check for updates",()=>Updates(true)),Button("Buy me a coffee",()=>OpenUrl("https://www.buymeacoffee.com/TechRepairs4u"))));
+        Row(Button("Check for updates",()=>Updates(true)),Button("What’s new",()=>ReleaseChanges(false)),Button("Buy me a coffee",()=>OpenUrl("https://www.buymeacoffee.com/TechRepairs4u"))));
     Task InspectDrive()
     {
         var d=Target;d.Check();var volume=new DriveInfo(d.Root);status.Text=$"{d.Root} · {d.Format} · {Size(d.Capacity)} total · {Size(volume.AvailableFreeSpace)} available";return Task.CompletedTask;
