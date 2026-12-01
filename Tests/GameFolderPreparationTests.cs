@@ -74,6 +74,7 @@ internal static class GameFolderPreparationTests
             }
         }
         CheckCartridgeFolder(root,"plain-meta.xci",cartridge(original.Select(p=>(p.name.Replace(".cnmt.","."),p.data)).ToList()),keys,original);
+        CheckTrimmedCartridge(root,original,keys);
         foreach (var name in new[]{"solid.nsz","solid-sample.xcz","blocks.nsz"})
         {
             using var source = File.OpenRead(Path.Combine(root,name));
@@ -101,6 +102,44 @@ internal static class GameFolderPreparationTests
             catch (InvalidDataException) { }
         }
         Console.WriteLine("Verified XCZ to XCI, solid and block NSZ to NSP, original members, tickets, reuse and corrupt readback detection.");
+    }
+
+    static void CheckTrimmedCartridge(string root,List<(string name,byte[] data)> members,KeySet keys)
+    {
+        using var source=new MemoryStream(FormatTests.Container(false,members));
+        var entries=Packages.Directory(source);
+        var header=DirectPlayXci.Header(source,entries.Select(e=>(e.Name,e)).ToList());
+        using var output=new MemoryStream();
+        output.Write(header);
+        foreach(var member in members){
+            output.Write(member.data);
+            output.Write(new byte[DirectPlayXci.Padding(member.data.Length)]);
+        }
+        byte[] image=output.ToArray();
+        const int rootAt=0xf000;
+        long secureSize=BitConverter.ToInt64(image,rootAt+24);
+        BitConverter.GetBytes(secureSize+512).CopyTo(image,rootAt+24);
+        CheckCartridgeFolder(root,"trimmed-card.xci",image,keys,members);
+        byte[] prefixed=new byte[0x1000+image.Length];image.CopyTo(prefixed,0x1000);
+        using(var input=new MemoryStream(prefixed)){
+            if(Packages.PackageDirectory("prefixed.xci",input).Count!=members.Count)
+                throw new Exception("Trimmed XCI with a key-area prefix failed.");
+        }
+        void Reject(byte[] invalid){
+            using var input=new MemoryStream(invalid);
+            try{Packages.PackageDirectory("invalid.xci",input);}
+            catch(InvalidDataException){return;}
+            throw new Exception("Invalid XCI accepted as padding.");
+        }
+        Reject(image[..^1]);
+        byte[] wrongEnd=(byte[])image.Clone();
+        BitConverter.GetBytes(image.LongLength/512).CopyTo(wrongEnd,0x118);
+        Reject(wrongEnd);
+        var last=entries.Count-1;
+        long memberStart=header.LongLength+entries.Take(last).Sum(e=>e.Size+DirectPlayXci.Padding(e.Size));
+        long secureAt=rootAt+BitConverter.ToInt64(image,0x138);
+        BitConverter.GetBytes(image.LongLength-memberStart+1).CopyTo(image,secureAt+16+last*64+8);
+        Reject(image);
     }
 
     static void CheckCartridgeFolder(string root,string name,byte[] image,KeySet keys,List<(string name,byte[] data)> expected)

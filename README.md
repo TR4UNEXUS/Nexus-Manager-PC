@@ -25,13 +25,17 @@ Open the installer, then start **Nexus Manager for PC** from the Windows Start m
 
 The original PC install and sync workflow requires **Nexus HATS NX1** and **Switch Nexus Manager 0.2.33** or later. Use Switch Manager **0.2.40 or later** for compressed game replacements. For the game-folder workflow below, use **Nexus HATS NX2**, **Nexus Manager for PC 0.1.19** and **Switch Manager 0.2.54** or later.
 
+## Changes in 0.1.35
+
+Fixed an error that stopped some trimmed XCI games from installing or opening in Direct Play. Manager now reads these files as they are and still checks that all the game data fits inside the image.
+
 ## Changes in 0.1.34
 
 On a paired Switch, the Mods tab shows the names and purposes of recognized system tools. You can browse SD and USB, manage mods and review cleanup candidates. This version also fixes installs and Direct Play conversion for some XCZ files. Use Switch Manager 0.2.68 for the new identification features.
 
 ## Manage a paired Switch over Wi-Fi
 
-Use Nexus Manager 0.2.68 on the Switch and 0.1.34 on your computer. Open **Library & storage → Connect a PC** on the Switch to pair once. Next time, open Manager on both devices on the same network.
+Use Nexus Manager 0.2.69 on the Switch and 0.1.35 on your computer. Open **Library & storage → Connect a PC** on the Switch to pair once. Next time, open Manager on both devices on the same network.
 
 In **Switch connected → Direct Play**, choose **Upload games to USB**. The PC converts NSZ to NSP and XCZ to XCI. NSP and XCI can be sent as supplied. The Switch adds the completed games to HOME. Keep the USB drive connected while playing.
 

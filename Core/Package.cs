@@ -40,7 +40,9 @@ public static class Packages
         return ExternalKeyReader.ReadKeyFile(path, null, null, null);
     }
 
-    internal static List<Part> Directory(Stream input,long start=0,long? partitionSize=null,bool hfs=false,bool xczRoot=false)
+    internal enum OuterPadding { None, RebuiltXcz, TrimmedXci }
+
+    internal static List<Part> Directory(Stream input,long start=0,long? partitionSize=null,bool hfs=false,OuterPadding outerPadding=OuterPadding.None)
     {
         input.Position=start;
         long limit=checked(start+(partitionSize??(input.Length-start)));
@@ -66,11 +68,16 @@ public static class Packages
             if (offset < 0 || size < 0 || offset > limit-data)
                 throw new InvalidDataException($"The start or size of '{name}' is outside its package directory.");
             long available=limit-data-offset;
-            // The XCZ writer advances to the next sector even when already aligned.
-            // Nested files still have to fit in the actual bytes on disk.
-            if(xczRoot && size>available && size%0x200==0 && size-available<=0x200)size=available;
             if (size > available)
-                throw new InvalidDataException($"'{name}' declares {size:N0} bytes, but only {available:N0} bytes remain in its package directory.");
+            {
+                // Some trimmed cards count one final padding sector in secure.
+                // Bound the nested table and all its game files to the physical EOF.
+                long excess=size-available;
+                bool padding=size%0x200==0 && (outerPadding==OuterPadding.RebuiltXcz && excess<=0x200 ||
+                    outerPadding==OuterPadding.TrimmedXci && name=="secure" && excess==0x200);
+                if(!padding)throw new InvalidDataException($"'{name}' declares {size:N0} bytes, but only {available:N0} bytes remain in its package directory.");
+                size=available;
+            }
             parts.Add(new(name,data+offset,size));
         }
         long previousEnd=data;
@@ -91,6 +98,7 @@ public static class Packages
     static List<Part> Cartridge(Stream input,bool compressed)
     {
         long root=0;long headerSize=0;
+        var outerPadding=compressed?OuterPadding.RebuiltXcz:OuterPadding.None;
         // NSZ's XCZ writer copies the cartridge HEAD but rebuilds HFS0 at 0xf000.
         // Only prefer that location when it contains the rebuilt table itself.
         if(compressed && input.Length>=0xf010){
@@ -114,6 +122,9 @@ public static class Packages
                 break;
             }
             Require(offset>=0x200 && offset<=input.Length-prefix && headerSize>=16 && headerSize<=input.Length-prefix-offset,"Invalid XCI header.");
+            long cardBytes=input.Length-prefix;
+            if(cardBytes%0x200==0 && I64(head.AsSpan(0x18))==cardBytes/0x200-1)
+                outerPadding=OuterPadding.TrimmedXci;
             root=prefix+offset;break;
         }
         if(root==0){
@@ -124,7 +135,7 @@ public static class Packages
             }
             Require(root!=0,"XCI secure partition table not found.");
         }
-        var partitions=Directory(input,root,null,true,xczRoot:compressed);
+        var partitions=Directory(input,root,null,true,outerPadding);
         if(headerSize!=0)Require(input.Position<=root+headerSize,"XCI root table exceeds its declared header.");
         var secure=partitions.Find(p=>p.Name=="secure")??throw new InvalidDataException("The XCI has no secure game partition.");
         return Directory(input,secure.Offset,secure.Size,true);

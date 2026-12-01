@@ -15,9 +15,7 @@ internal static class ReleaseNotes
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         shown = true;
-        const string changes =
-            "Mods now shows names and descriptions for system tools and game folders.\n\n" +
-            "Fixed an error that stopped some complete XCZ games from installing or converting to XCI for Direct Play.";
+        const string changes = "Fixed an error that stopped some trimmed XCI games from opening for install or Direct Play.";
         MessageBox.Show(owner, changes, $"What’s new in Nexus Manager for PC {Version}", MessageBoxButtons.OK,
             MessageBoxIcon.Information);
         try {
