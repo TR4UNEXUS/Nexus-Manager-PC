@@ -77,9 +77,7 @@ internal sealed partial class MainWindow
         remote.ItemTemplate=new FuncDataTemplate<ConsoleLibraryRow>((row,_)=>{
             if(row==null)return null;
             var image=new Image{Width=36,Height=36};
-            if(snapshot?.Artwork.TryGetValue(row.ArtworkKey,out var bytes)==true)try{
-                using var s=new MemoryStream(bytes);var bitmap=new Bitmap(s);image.Source=bitmap;image.DetachedFromVisualTree+=(_,_)=>{image.Source=null;bitmap.Dispose();};
-            }catch(ArgumentException){}
+            if(snapshot?.Artwork.TryGetValue(row.ArtworkKey,out var bytes)==true)AttachArtwork(image,bytes);
             return Row(image,Stack(new TextBlock{Text=row.Name,FontWeight=FontWeight.Bold},Hint($"{row.Location}   {row.Detail}")));
         });
         var rows=snapshot.Rows.Where(x=>category.SelectedIndex switch{0=>x.Kind is "game" or "registeredGame" && !snapshot.IsNroShortcut(x),1=>x.Kind is "nro" or "port",2=>x.Kind=="ticket",_=>false}).ToArray();

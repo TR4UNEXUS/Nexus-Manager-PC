@@ -18,6 +18,7 @@ internal static class Preferences
 
     public static void Write(string name, string value)
     {
+        if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Use the Windows edition of Nexus Manager.");
         Directory.CreateDirectory(DirectoryPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         string path = Path.Combine(DirectoryPath, name);
         string temporary = path + "." + Guid.NewGuid().ToString("N");

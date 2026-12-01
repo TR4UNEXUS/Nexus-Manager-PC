@@ -33,7 +33,8 @@ internal record Disk(string Name,string Device,string Key,long Size,string Layou
             string dev=Field(b,"name"),name=Field(b,"model"),serial=Field(b,"wwn")+":"+Field(b,"serial");
             if(Field(b,"type")!="disk" || !Regex.IsMatch(dev,@"^(sd[a-z]+|mmcblk[0-9]+)$") || Field(b,"ro").Equals("true",StringComparison.OrdinalIgnoreCase) ||
                 !(Field(b,"tran")=="usb" || Field(b,"rm").Equals("true",StringComparison.OrdinalIgnoreCase)) || serial==":")continue;
-            if(b.GetProperty("mountpoints").EnumerateArray().Any(m=>!DataMount(m.ToString())))continue;
+            // A filesystem mounted directly on the whole device has no partition to unmount.
+            if(b.GetProperty("mountpoints").EnumerateArray().Any(m=>m.ToString().Length>0))continue;
             long size=b.GetProperty("size").GetInt64();uint sector=b.GetProperty("log-sec").GetUInt32();var parts=new List<Partition>();bool usable=true;
             if(b.TryGetProperty("children",out var children))foreach(var p in children.EnumerateArray()){
                 var mounts=p.GetProperty("mountpoints").EnumerateArray().Select(m=>m.ToString()).ToArray();

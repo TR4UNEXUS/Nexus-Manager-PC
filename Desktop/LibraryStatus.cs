@@ -25,6 +25,15 @@ internal sealed partial class MainWindow
         AutomationProperties.SetName(item,label);
         return item;
     }
+    static void AttachArtwork(Image image,byte[]? data)
+    {
+        if(data is not {Length:>0})return;
+        image.AttachedToVisualTree+=(_,_)=>{
+            try{using var stream=new MemoryStream(data,false);image.Source=Bitmap.DecodeToWidth(stream,84);}
+            catch(Exception e)when(e is ArgumentException or InvalidOperationException or IOException){image.Source=null;}
+        };
+        image.DetachedFromVisualTree+=(_,_)=>{var old=image.Source as Bitmap;image.Source=null;old?.Dispose();};
+    }
     void LibraryDetails()
     {
         if(library.SelectedItem is not Family f){details.Text="";return;}
@@ -57,7 +66,7 @@ internal sealed partial class MainWindow
                         var estimate=result.Single(r=>r.GameId==game.Id);
                         savings[game]=(preview.BaseOnly?"Base only · ":"")+estimate.Savings;
                     }catch(Exception e)when(PackageInstallQueue.CanReport(e)){savings[game]="Savings unavailable";}
-                    if(library.SelectedItem==game)LibraryDetails();
+                    if(Equals(library.SelectedItem,game))LibraryDetails();
                 }
             }catch(Exception e)when(e is OperationCanceledException or IOException or UnauthorizedAccessException){}
             finally{if(ReferenceEquals(autoScan,scan))autoScan=null;scan.Dispose();}

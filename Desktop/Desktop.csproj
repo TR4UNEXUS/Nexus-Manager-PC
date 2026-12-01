@@ -17,7 +17,7 @@
     <Compile Include="../Hats/*.cs" Exclude="../Hats/WindowsVolumes.cs;../Hats/FormatElevation.cs;../Hats/StorageDeviceInfo.cs" />
     <EmbeddedResource Include="../Hats/catalog.json;../Hats/hats-exclusions.json" LogicalName="Hats.Core.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../Windows/Catalog/game-details.json.gz" LogicalName="Nexus.GameDetails" />
-    <AvaloniaResource Include="../Formatter/AppIcon.png" Link="Assets/nexus.png" />
+    <AvaloniaResource Include="Assets/nexus.png" />
     <None Include="../LICENSE;../THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

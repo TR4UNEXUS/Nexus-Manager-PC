@@ -31,7 +31,7 @@ if [[ "$rid" == linux-* ]]; then
   arch=amd64; [[ "$rid" == linux-arm64 ]] && arch=arm64
   install -d "$root/DEBIAN" "$root/usr/share/applications" "$root/usr/share/pixmaps" "$root/usr/bin"
   ln -s /opt/nexus-manager/NexusManager "$root/usr/bin/nexus-manager"
-  install -m644 Formatter/AppIcon.png "$root/usr/share/pixmaps/nexus-manager.png"
+  install -m644 Desktop/Assets/nexus.png "$root/usr/share/pixmaps/nexus-manager.png"
   cat > "$root/usr/share/applications/nexus-manager.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
@@ -65,8 +65,8 @@ else
   done
   for size in 16 32 128 256 512; do
     mkdir -p "$stage/Nexus.iconset"
-    sips -s format png -z "$size" "$size" Formatter/AppIcon.png --out "$stage/Nexus.iconset/icon_${size}x${size}.png" >/dev/null
-    sips -s format png -z "$((size*2))" "$((size*2))" Formatter/AppIcon.png --out "$stage/Nexus.iconset/icon_${size}x${size}@2x.png" >/dev/null
+    sips -s format png -z "$size" "$size" Desktop/Assets/nexus.png --out "$stage/Nexus.iconset/icon_${size}x${size}.png" >/dev/null
+    sips -s format png -z "$((size*2))" "$((size*2))" Desktop/Assets/nexus.png --out "$stage/Nexus.iconset/icon_${size}x${size}@2x.png" >/dev/null
   done
   iconutil -c icns "$stage/Nexus.iconset" -o "$root/Resources/Nexus.icns"
   cat > "$root/Info.plist" <<EOF

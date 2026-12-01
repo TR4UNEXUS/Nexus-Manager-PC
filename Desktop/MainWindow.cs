@@ -177,7 +177,7 @@ internal sealed partial class MainWindow : Window
     {
         library.ItemTemplate=new FuncDataTemplate<Family>((f,_)=>{
             if(f==null)return null;
-            var art=new Image {Width=42,Height=42}; if(f.Icon is {Length:>0} data)try{using var s=new MemoryStream(data);var b=new Bitmap(s);art.Source=b;art.DetachedFromVisualTree+=(_,_)=>{art.Source=null;b.Dispose();};} catch(ArgumentException){}
+            var art=new Image {Width=42,Height=42}; AttachArtwork(art,f.Icon);
             return Row(art,Stack(new TextBlock{Text=f.Name,FontWeight=FontWeight.Bold},Hint($"{f.Id:X16}  ·  {Size(f.Bytes)}  ·  {(f.DirectFolder==null?"Installed":"Direct Play")}")));
         });
         library.SelectionChanged+=(_,_)=>LibraryDetails();

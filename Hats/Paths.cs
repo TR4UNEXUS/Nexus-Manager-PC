@@ -10,6 +10,18 @@ public static class Paths
     public static string Root(string path)
     {
         var full = Path.GetFullPath(path);
+        if (OperatingSystem.IsMacOS())
+        {
+            // macOS exposes its system temp directories through these two aliases.
+            foreach (var alias in new[] { "/tmp", "/var" })
+            {
+                if (full != alias && !full.StartsWith(alias + "/", StringComparison.Ordinal)) continue;
+                var target = "/private" + alias;
+                if (Directory.ResolveLinkTarget(alias, false)?.FullName == target)
+                    full = target + full[alias.Length..];
+                break;
+            }
+        }
         for (var p = full; p != null; p = Directory.GetParent(p)?.FullName)
             if (Linked(p)) throw new IOException($"Linked folders cannot be used: {p}");
         return Path.TrimEndingDirectorySeparator(full);

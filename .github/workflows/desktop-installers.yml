@@ -12,6 +12,8 @@ on:
       - 'Windows/**'
       - 'Formatter/**'
       - 'Tests/**'
+      - 'DesktopChecks/**'
+      - 'UpdateTests/**'
       - '.github/workflows/desktop-installers.yml'
 permissions:
   contents: read
@@ -50,6 +52,7 @@ jobs:
           "$RUNNER_TEMP/fixture-env/bin/pip" -q install cryptography
           "$RUNNER_TEMP/fixture-env/bin/python" Tests/make_fixture.py "$RUNNER_TEMP/fixture"
           dotnet run --project Tests -c Release -- "$RUNNER_TEMP/fixture/fixture.keys" "$RUNNER_TEMP/fixture/fixture.nsp" "$RUNNER_TEMP/fixture/shared.nsp"
+          dotnet run --project DesktopChecks -c Release
           dotnet run --project UnixDisk -c Release -- --self-test
       - name: Package native installer
         run: bash Desktop/Packaging/build.sh "${{ matrix.rid }}" dist
