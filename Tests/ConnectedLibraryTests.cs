@@ -9,6 +9,54 @@ static class ConnectedLibraryTests
         const string session="0123456789abcdef0123456789abcdef",title="0100000000100000";
         var sample=$"NXREMOTE1\t{session}\ngame\tgame:2:{title}\tCafé™\t2\t4000\nticket\tticket:{session}\tCafé™\tused\t0\nport\t-\tPort\t0\t/switch/PC Ports/Port/a.nro\n";
         var lib=ConsoleLibrary.Parse(sample);
+        var current=ConsoleLibrary.Parse(sample+"notice\tWi-Fi installs to SD card and system memory available\n");
+        if(!current.WifiStorageDestinations || current.Notices.Count!=0 || lib.WifiStorageDestinations ||
+           current.InstallTarget(ConsoleLibrary.SdCard)!=ConsoleLibrary.SdCard ||
+           current.InstallTarget(ConsoleLibrary.SystemMemory)!=ConsoleLibrary.SystemMemory ||
+           current.InstallTarget(ConsoleLibrary.UsbDrive)!=lib.InstallVolume)throw new Exception("Wrong Wi-Fi install destination.");
+        try{lib.InstallTarget(ConsoleLibrary.SystemMemory);throw new Exception("Old console accepted internal storage.");}catch(InvalidOperationException){}
+        var shared=ConsoleLibrary.Parse(sample+"notice\tShared USB libraries and game mods available\nnotice\tUSB mod registered "+title+"\nnotice\tDirect Play source "+title+" /Games/Café™/base.xci\n");
+        string export=Encoding.UTF8.GetString(SharedUsb.Index(shared));
+        if(!shared.SharedUsbAvailable||!shared.RegisteredMods.Contains(title)||!export.Contains($"G\t{title}\t2\tCafé™\n")||
+            !export.Contains($"T\t{session}\n")||!export.Contains($"P\t{title}\t/Games/Café™/base.xci\n")||export.Contains("NXREMOTE1"))
+            throw new Exception("Library handoff contents differ.");
+        var storageLibrary=ConsoleLibrary.Parse(sample+"notice\tBrowser deletion available\n");
+        if(!storageLibrary.BrowserDeletion || lib.BrowserDeletion || storageLibrary.Notices.Count!=0)throw new Exception("Browser deletion capability.");
+        var sorting=new ConsoleLibrary("",[
+            new("game","a","alpha","USB","a",50),new("game","b","Bravo","SD","b",200),
+            new("game","c","alpha","SD","a",20),new("registeredGame","","Delta","HOME","d"),
+            new("game","e","Zulu","Internal","e",70),new("ticket","","AAA","used","t")],[]);
+        string Keys(int location,int sort)=>string.Join(',',sorting.InstalledGames(location,sort).Select(x=>x.Detail+x.Location));
+        if(Keys(0,0)!="aSD,aUSB,bSD,dHOME,eInternal"||Keys(0,1)!="bSD,eInternal,aUSB,aSD,dHOME"||
+           Keys(0,2)!="aSD,aUSB,eInternal,bSD,dHOME"||Keys(0,3)!="aSD,bSD,aUSB,eInternal,dHOME"||
+           Keys(1,0)!="aSD,bSD"||Keys(2,0)!="aUSB"||Keys(3,0)!="eInternal"||Keys(4,0)!="dHOME")
+            throw new Exception("Installed game sorting, mixed storage or unknown sizes.");
+        string modRoot=Path.Combine(root,"mods","atmosphere","contents");
+        string assets=Directory.CreateDirectory(Path.Combine(modRoot,title,"romfs","a")).FullName;
+        File.WriteAllBytes(Path.Combine(assets,"test.bin"),[1,2,3]);
+        Directory.CreateDirectory(Path.Combine(modRoot,"0100000000000001","romfs"));
+        File.WriteAllText(Path.Combine(assets,".DS_Store"),"Desktop metadata");
+        var mod=SharedUsb.ReadMods(Path.Combine(root,"mods"),default).Single();
+        if(mod.TitleId!=title||mod.Files.Single().Relative!="romfs/a/test.bin"||
+           SharedUsb.ReadMods(Path.Combine(modRoot,title),default).Single().Bundle!=mod.Bundle)throw new Exception("Invalid mod folder selection.");
+        File.WriteAllBytes(Path.Combine(assets,"test.bin"),[3,2,1]);
+        if(SharedUsb.ReadMods(modRoot,default).Single().Bundle==mod.Bundle)throw new Exception("Changed mod reused old upload folder.");
+        // Dropping a single file must never upload its siblings. Overlapping drops only send it once.
+        string selected=Path.Combine(assets,"test.bin"), other=Path.Combine(assets,"other.bin");
+        File.WriteAllBytes(other,[4,5]);
+        var leafDrop=SharedUsb.DroppedMods([selected,selected],default).Single();
+        if(leafDrop.Files.Single().Relative!="romfs/a/test.bin")throw new Exception("Dropped mod file scope.");
+        var both=SharedUsb.DroppedMods([modRoot,other],default).Single();
+        if(both.Files.Count!=2)throw new Exception("Overlapping mod folder selection.");
+        string review=new('a',64), path=ModFolders.Root+title+"/romfs";
+        var listing=ModFolders.Parse($"NXMOD1\nS\tSD\tok\nS\tUSB\tok\nE\tSD\tRomFS\t5\t{title}\t{review}\t{path}\nE\tUSB\tFolder\t12\t\t-\t{ModFolders.Root}Other\n");
+        if(listing.Entries.Count!=2||!listing.Entries[0].CanRemove||listing.Entries[0].Size!=5||listing.Entries[1].CanRemove)throw new Exception("Mod folder storage, size or permissions.");
+        var installRoot=Directory.CreateDirectory(Path.Combine(root,"mixed-uploads")).FullName;
+        var nested=Directory.CreateDirectory(Path.Combine(installRoot,"updates")).FullName;
+        foreach(var name in new[]{"1.nsp","2.NSZ","3.xci","4.XCZ","notes.txt"})
+            File.WriteAllText(Path.Combine(nested,name),"data");
+        var queue=PackageDiscovery.Scan([installRoot,Path.Combine(nested,"4.XCZ")],[]);
+        if(queue.Files.Count!=4||queue.AlreadyQueued!=1||queue.Files.Any(f=>f.Size!=4))throw new Exception("Recursive Switch install queue.");
         if(lib.Rows.Count!=3||lib.Rows[0].Name!="Café™"||!lib.Rows[0].CanRequest||lib.Rows[1].CanRequest||lib.Rows[2].CanRequest)throw new Exception("Unsafe remote classification.");
         if(lib.Rows[2].Kind!="nro")throw new Exception("Legacy NRO listed as a port.");
         var homebrew=ConsoleLibrary.Parse(sample+"port\t-\tUppercase\t2\t/switch/homebrew.NRO\nport\t-\tFolder-based port\t0\t\n");

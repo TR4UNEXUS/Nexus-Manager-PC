@@ -21,6 +21,12 @@ try {
     GameFolderWriterTests.Run(root);
     if(args is ["direct-play-fixture",var syntheticFixture,var driveRoot]) {
         GameFolderMetadataTests.CopyEditedFixture(root,syntheticFixture,driveRoot);
+        const string fixtureFamily="0100000000023000", foreign="0100000000034000";
+        var snapshot=ConsoleLibrary.Parse($"NXREMOTE1\t{new string('a',32)}\ngame\tgame:2:{fixtureFamily}\tEdited game™\t2\t100\ngame\tgame:1:{foreign}\tInternal only\t1\t120\nticket\tticket:{new string('0',32)}\tOriginal\tused\t0\n");
+        var index=SharedUsb.Index(snapshot);
+        var indexDigest=Convert.ToHexString(SHA256.HashData(index)).ToLowerInvariant();
+        var indexDirectory=Directory.CreateDirectory(Path.Combine(driveRoot,"NexusLibrary"));
+        File.WriteAllBytes(Path.Combine(indexDirectory.FullName,$"20261201-010101-{indexDigest[..8]}.nxi"),index);
         return;
     }
     if(args is ["compression",var keyFile,var sourceFile,var rebuiltFile]){

@@ -40,7 +40,7 @@ public static class Packages
         return ExternalKeyReader.ReadKeyFile(path, null, null, null);
     }
 
-    internal static List<Part> Directory(Stream input,long start=0,long? partitionSize=null,bool hfs=false)
+    internal static List<Part> Directory(Stream input,long start=0,long? partitionSize=null,bool hfs=false,bool xczRoot=false)
     {
         input.Position=start;
         long limit=checked(start+(partitionSize??(input.Length-start)));
@@ -58,11 +58,19 @@ public static class Packages
         {
             var entry = table.AsSpan(i*rowSize,rowSize); long offset=I64(entry), size=I64(entry[8..]);
             uint nameOffset=U32(entry[16..]);
-            Require(nameOffset<names.Length && offset>=0 && size>=0 && offset<=limit-data && size<=limit-data-offset, "An NSP entry points outside the package.");
+            Require(nameOffset<names.Length, "A package entry has an invalid name offset.");
             int end=Array.IndexOf(names,(byte)0,(int)nameOffset);
             Require(end>(int)nameOffset && end-nameOffset<=255, "Invalid package entry name.");
             string name=new UTF8Encoding(false,true).GetString(names,(int)nameOffset,end-(int)nameOffset);
             Require(!name.Any(c=>char.IsControl(c)||"/\\:".Contains(c)) && unique.Add(name), "Invalid or duplicate package entry.");
+            if (offset < 0 || size < 0 || offset > limit-data)
+                throw new InvalidDataException($"The start or size of '{name}' is outside its package directory.");
+            long available=limit-data-offset;
+            // The XCZ writer advances to the next sector even when already aligned.
+            // Nested files still have to fit in the actual bytes on disk.
+            if(xczRoot && size>available && size%0x200==0 && size-available<=0x200)size=available;
+            if (size > available)
+                throw new InvalidDataException($"'{name}' declares {size:N0} bytes, but only {available:N0} bytes remain in its package directory.");
             parts.Add(new(name,data+offset,size));
         }
         long previousEnd=data;
@@ -96,6 +104,15 @@ public static class Packages
             input.Position=prefix+0x100;var head=new byte[64];input.ReadExactly(head);
             if(!head.AsSpan(0,4).SequenceEqual("HEAD"u8))continue;
             long offset=I64(head.AsSpan(0x30));headerSize=I64(head.AsSpan(0x38));
+            if(compressed){
+                headerSize=0;
+                if(offset>=0x200 && offset<=input.Length-prefix-16){
+                    input.Position=prefix+offset;
+                    byte[] marker=new byte[4];input.ReadExactly(marker);
+                    if(marker.AsSpan().SequenceEqual("HFS0"u8))root=prefix+offset;
+                }
+                break;
+            }
             Require(offset>=0x200 && offset<=input.Length-prefix && headerSize>=16 && headerSize<=input.Length-prefix-offset,"Invalid XCI header.");
             root=prefix+offset;break;
         }
@@ -107,7 +124,7 @@ public static class Packages
             }
             Require(root!=0,"XCI secure partition table not found.");
         }
-        var partitions=Directory(input,root,null,true);
+        var partitions=Directory(input,root,null,true,xczRoot:compressed);
         if(headerSize!=0)Require(input.Position<=root+headerSize,"XCI root table exceeds its declared header.");
         var secure=partitions.Find(p=>p.Name=="secure")??throw new InvalidDataException("The XCI has no secure game partition.");
         return Directory(input,secure.Offset,secure.Size,true);

@@ -47,22 +47,23 @@ internal sealed partial class ConnectedSwitchPane
                     if(source.Length!=part.SourceLength || File.GetLastWriteTimeUtc(part.SourcePath)!=part.LastWriteUtc)
                         throw new IOException("The source file changed after selection.");
                     FileStream? temp=null;
+                    string? digest=null;
                     try{
                         if(ext is ".nsz" or ".xcz"){
                             ext=ext==".xcz"?".xci":".nsp";
                             var tmp=Path.Combine(Path.GetTempPath(),"nexus-direct-"+Guid.NewGuid().ToString("N")+ext);
                             temp=new FileStream(tmp,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None,256*1024,FileOptions.DeleteOnClose);
                             message.Text=$"Converting {title} to {ext[1..].ToUpperInvariant()}…";
-                            await Task.Run(()=>{
+                            digest=await Task.Run(()=>{
                                 var converter=GameFolderPreparation.Open(part.SourcePath,source,keys,token,cartridgeOutput:true)
                                     ?? throw new InvalidDataException("Could not read this compressed package.");
                                 converter.Write(source,temp,token,_=>{});
-                                temp.Flush();converter.VerifyWritten(temp,token);
+                                temp.Flush();return converter.VerifyAndGetDigest(temp,token);
                             },token);
                         }
                         var input=temp??source;input.Position=0;
                         message.Text="Checking "+title+" before upload…";
-                        var digest=Convert.ToHexString(await SHA256.HashDataAsync(input,token)).ToLowerInvariant();
+                        digest??=Convert.ToHexString(await SHA256.HashDataAsync(input,token)).ToLowerInvariant();
                         input.Position=0;
                         var outputName=$"{game.Id:X16} [v{game.Version}]{ext}";
                         uploadBar.Visible=true;uploadBar.Value=0;message.Text="Sending "+title+" to USB…";

@@ -63,12 +63,20 @@ internal sealed partial class PairedSwitch(WifiSwitch device,string token) : ISw
     internal Task<string> Pair(string pin,CancellationToken cancel)=>Call("PAIR",pin,0,"",(tls,ct)=>Line(tls,ct),cancel);
     async Task<string> Data(string op,string path,CancellationToken cancel){
         return await Call(op,"-",0,path,async(tls,ct)=>{
-            var status=await Line(tls,ct);
+            var status=await Line(tls,ct,op is "MODLIST" or "FILEREVIEW"?600:10);
+            if(op=="FILEREVIEW"&&!status.StartsWith("DATA ",StringComparison.Ordinal))
+                throw new IOException(status=="BUSY"?"The Switch is busy. Try again when the current task finishes.":
+                    "This item is protected, has changed or could not be read. Refresh the folder. Switch response: "+status);
             if(!status.StartsWith("DATA ",StringComparison.Ordinal)||!int.TryParse(status.AsSpan(5),out int length)||length<0||length>ConsoleLibrary.Limit)
                 throw new IOException("The Switch library is unavailable. Keep Manager open and reconnect.");
             var data=new byte[length];using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromSeconds(30));
             await tls.ReadExactlyAsync(data,limit.Token);return new UTF8Encoding(false,true).GetString(data);
         },cancel);
+    }
+    internal Task<string> ListModFolders(CancellationToken token)=>Data("MODLIST","",token);
+    internal Task RemoveMod(ModEntry row,CancellationToken token){
+        if(!row.CanRemove)throw new InvalidOperationException("Select a removable mod component.");
+        return ApplyFolder("MODREMOVE",row.Review+"/",token);
     }
     public Task<string> Library(string file="library.tsv")=>Data("LIB",SwitchFolders.Part(file),CancellationToken.None);
     public async Task<List<RemoteFile>> Browse(string[] path){
@@ -111,11 +119,11 @@ internal sealed partial class PairedSwitch(WifiSwitch device,string token) : ISw
     }
     internal bool ReviewOnSwitch {get; private set;}
     public async Task Upload(string volume,string source,bool directory,IProgress<string> progress,IProgress<UploadSample>? bytes=null){
-        var verb=volume switch{SwitchFolders.UsbPorts=>"PORTUSB",SwitchFolders.SdPorts=>"PORTSD",SwitchFolders.Requests=>"REQUEST",_ when volume.StartsWith("2 - ",StringComparison.Ordinal)=>"GAME",_=>throw new ArgumentException("Unsupported destination.")};
+        var verb=volume switch{ConsoleLibrary.SdCard=>"GAMESDCARD",ConsoleLibrary.SystemMemory=>"GAMEUSERCARD",SwitchFolders.UsbPorts=>"PORTUSB",SwitchFolders.SdPorts=>"PORTSD",SwitchFolders.Requests=>"REQUEST",_ when volume.StartsWith("2 - ",StringComparison.Ordinal)=>"GAME",_=>throw new ArgumentException("Unsupported destination.")};
         var items=directory?SwitchFolders.PortTree(source):new List<FileSystemInfo>{new FileInfo(source)};
         var parent=Path.GetDirectoryName(Path.GetFullPath(source))!;
         WifiGamePreview? preview=null;
-        if(verb=="GAME"){
+        if(verb is "GAME" or "GAMESDCARD" or "GAMEUSERCARD"){
             progress.Report("Reading game details…");
             preview=await WifiGamePreview.Read(source,CancellationToken.None);
         }
@@ -131,13 +139,14 @@ internal sealed partial class PairedSwitch(WifiSwitch device,string token) : ISw
                     "USB-FIRMWARE"=>"The Switch could not find the Nexus USB firmware. Boot with the Nexus HATS pack.",
                     "USB-WRITE-LOCK"=>"The USB library is locked for writing. Check Help & recovery on the Switch.",
                     "USB-CAPACITY"=>"The Switch could not read the free space on the USB drive. Check its connection.",
-                    "SPACE"=>"The Switch USB drive is too full to start this transfer.",
+                    "STORAGE-CAPACITY"=>"The Switch could not read the free space on the selected storage.",
+                    "SPACE"=>"There is too little free space on the selected storage.",
                     "BUSY"=>"Another install or library change is still running on the Switch. Wait for it to finish.",
                     "PACKAGE-PATH"=>"The Switch rejected this filename or destination. Use a simple filename ending in NSP, XCI, NSZ or XCZ.",
                     "PACKAGE-SIZE"=>"This file is empty or exceeds the supported package size.",
                     "WAIT" or "PAUSED"=>"Reopen the paired connection in Switch Manager and retry.",
-                    _ when reply.StartsWith("START ",StringComparison.Ordinal)=>"The Switch could not open the USB install stream. Switch error 0x"+reply[6..]+".",
-                    _=>"The Switch declined the upload ("+reply+"). Reconnect the USB drive and use Switch Manager 0.2.63 or later for the reason."
+                    _ when reply.StartsWith("START ",StringComparison.Ordinal)=>"The Switch could not open the install stream. Switch error 0x"+reply[6..]+".",
+                    _=>"The Switch declined the upload ("+reply+"). Refresh the connection and check the selected storage on the Switch."
                 });
                 await WifiInstallProgress.Copy(input,tls,bytes,ct);
                 if(preview!=null)progress.Report("Finishing "+preview.Name+" on Switch…");

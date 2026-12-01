@@ -8,8 +8,9 @@ public static class PackageDiscovery
     public static PackageScan Scan(IEnumerable<string> inputs, IEnumerable<string> queued, CancellationToken cancel = default)
     {
         var files = new List<QueuedFile>();
-        var known = new HashSet<string>(queued.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
-        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var known = new HashSet<string>(queued.Select(Path.GetFullPath), pathComparer);
+        var visited = new HashSet<string>(pathComparer);
         var pending = new Stack<string>(inputs.Reverse());
         int unreadable=0, duplicates=0;
         while (pending.TryPop(out var path))

@@ -218,6 +218,9 @@ public sealed class GameFolderPreparation
     }
 
     public void VerifyWritten(Stream output, CancellationToken token, Action<long>? progress = null)
+        => VerifyAndGetDigest(output,token,progress);
+
+    public string VerifyAndGetDigest(Stream output, CancellationToken token, Action<long>? progress = null)
     {
         Require(writtenHash != null && output.Length == Length, "The USB copy of the prepared package is incomplete.");
         output.Position = 0;
@@ -232,6 +235,8 @@ public sealed class GameFolderPreparation
             left -= count;
             progress?.Invoke(Length - left);
         }
-        Require(hash.GetHashAndReset().AsSpan().SequenceEqual(writtenHash), "The USB drive did not read back the prepared game correctly.");
+        var verified=hash.GetHashAndReset();
+        Require(verified.AsSpan().SequenceEqual(writtenHash), "The USB drive did not read back the prepared game correctly.");
+        return Convert.ToHexString(verified).ToLowerInvariant();
     }
 }

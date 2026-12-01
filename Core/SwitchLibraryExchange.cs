@@ -20,6 +20,36 @@ public sealed record ConsoleLibrary(string Session,List<ConsoleLibraryRow> Rows,
     public string InstallVolume {get;private set;}="2 - Install to USB";
     public Dictionary<string,string> NroShortcuts {get;}=new(StringComparer.Ordinal);
     public bool IsNroShortcut(ConsoleLibraryRow r)=>(r.Kind is "game" or "registeredGame")&&NroShortcuts.ContainsKey(r.Detail);
+    public bool PairedCleanup {get;private set;}
+    public bool BrowserDeletion {get;private set;}
+    public static readonly string[] GameLocations=["All storage","SD card","USB drive","Internal storage","Location unknown"];
+    public static readonly string[] GameSorts=["Name (A–Z)","Size (largest first)","Size (smallest first)","Location"];
+    public static bool MatchesDrive(string location,int selection)=>selection switch{1=>location=="SD",2=>location=="USB",_=>true};
+    public IEnumerable<ConsoleLibraryRow> InstalledGames(int location=0,int sort=0){
+        static int Storage(ConsoleLibraryRow row)=>row.Location switch{"SD"=>1,"USB"=>2,"Internal"=>3,_=>4};
+        var games=Rows.Where(row=>(row.Kind is "game" or "registeredGame" or "mapped")&&!IsNroShortcut(row)
+            &&(location==0||Storage(row)==location));
+        var names=StringComparer.CurrentCultureIgnoreCase;
+        var ordered=sort switch{
+            1=>games.OrderBy(row=>row.Bytes<=0).ThenByDescending(row=>row.Bytes).ThenBy(row=>row.Name,names),
+            2=>games.OrderBy(row=>row.Bytes<=0).ThenBy(row=>row.Bytes).ThenBy(row=>row.Name,names),
+            3=>games.OrderBy(Storage).ThenBy(row=>row.Name,names),
+            _=>games.OrderBy(row=>row.Name,names)
+        };
+        return ordered.ThenBy(Storage).ThenBy(row=>row.Detail,StringComparer.Ordinal);
+    }
+    public bool PairedBrowsers {get;private set;}
+    public bool ModFoldersAvailable {get;private set;}
+    public bool SharedUsbAvailable {get;private set;}
+    public HashSet<string> RegisteredMods {get;}=new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string,SortedSet<string>> LinkedFiles {get;}=new(StringComparer.OrdinalIgnoreCase);
+    public bool WifiStorageDestinations {get;private set;}
+    public const string SdCard = "SD card", SystemMemory = "System memory (NAND)", UsbDrive = "USB drive";
+    public string InstallTarget(string choice) => choice switch {
+        UsbDrive => InstallVolume,
+        SdCard or SystemMemory when WifiStorageDestinations => choice,
+        _ => throw new InvalidOperationException("Reconnect using Switch Manager 0.2.64 or later to use this storage.")
+    };
     public bool DirectUploads {get;private set;}
     public int ArtworkPages {get;private set;}
     public Dictionary<string,byte[]> Artwork {get;}=new(StringComparer.Ordinal);
@@ -50,6 +80,23 @@ public sealed record ConsoleLibrary(string Session,List<ConsoleLibraryRow> Rows,
             var f=line.Split('\t');
             if(f is ["volume","install-usb",var volume]&&volume.StartsWith("2 - ",StringComparison.Ordinal)&&volume.Length<=128&&!volume.Any(c=>c<32||c is '/' or '\\' or ':')){result.InstallVolume=volume;continue;}
             if(f is ["notice",var reason]){
+                const string mod="USB mod registered ", source="Direct Play source ";
+                if(reason=="Paired cleanup available"){result.PairedCleanup=true;continue;}
+                if(reason=="Browser deletion available"){result.BrowserDeletion=true;continue;}
+                if(reason=="Paired SD and USB browsers available"){result.PairedBrowsers=true;continue;}
+                if(reason=="Mods contents listing available"){result.ModFoldersAvailable=true;continue;}
+                if(reason=="Shared USB libraries and game mods available"){result.SharedUsbAvailable=true;continue;}
+                if(reason.StartsWith(mod,StringComparison.Ordinal)&&SharedUsb.Title(reason[mod.Length..])){
+                    result.RegisteredMods.Add(reason[mod.Length..]);continue;
+                }
+                if(reason.StartsWith(source,StringComparison.Ordinal)){
+                    var fields=reason[source.Length..].Split(' ',2);
+                    if(fields.Length!=2 || !SharedUsb.Title(fields[0]) || !fields[1].StartsWith("/Games/",StringComparison.Ordinal) ||
+                       fields[1].Any(char.IsControl))throw new InvalidDataException("Invalid Direct Play source record.");
+                    if(!result.LinkedFiles.TryGetValue(fields[0],out var paths))result.LinkedFiles.Add(fields[0],paths=new(StringComparer.Ordinal));
+                    paths.Add(fields[1]);continue;
+                }
+                if(reason=="Wi-Fi installs to SD card and system memory available"){result.WifiStorageDestinations=true;continue;}
                 if(reason=="Direct Play uploads available"){result.DirectUploads=true;continue;}
                 const string permissions="NRO removal options: ";
                 if(reason.StartsWith(permissions,StringComparison.Ordinal)){

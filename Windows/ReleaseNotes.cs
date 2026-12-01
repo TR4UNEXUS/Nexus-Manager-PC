@@ -16,10 +16,8 @@ internal static class ReleaseNotes
         }
         shown = true;
         const string changes =
-            "The connected Switch library tabs now fit their full names and wrap onto another row when the window is narrow.\n\n" +
-            "Remove homebrew from the NROs tab. Choose the app file or its own folder.\n\n" +
-            "Upload Direct Play games over paired Wi-Fi and add them to HOME. NSZ becomes NSP and XCZ becomes XCI.\n\n" +
-            "Wi-Fi installs now show why the Switch could not accept a file.";
+            "Mods now shows names and descriptions for system tools and game folders.\n\n" +
+            "Fixed an error that stopped some complete XCZ games from installing or converting to XCI for Direct Play.";
         MessageBox.Show(owner, changes, $"What’s new in Nexus Manager for PC {Version}", MessageBoxButtons.OK,
             MessageBoxIcon.Information);
         try {

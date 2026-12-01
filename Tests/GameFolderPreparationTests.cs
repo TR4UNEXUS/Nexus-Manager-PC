@@ -33,6 +33,45 @@ internal static class GameFolderPreparationTests
             BitConverter.GetBytes(0x17000L).CopyTo(xcz,0x130);
             BitConverter.GetBytes(16L).CopyTo(xcz,0x138);
             CheckCartridgeFolder(root,"plain-meta.xcz",xcz,keys,original);
+            // Some XCZ writers round only the outer secure partition length.
+            // Its final bytes are physical game data, followed by unwritten alignment.
+            long secureSize=BitConverter.ToInt64(xcz,0xf000+24);
+            long padded=(secureSize+511)&~511L;
+            Check(padded>secureSize);
+            BitConverter.GetBytes(padded).CopyTo(xcz,0xf000+24);
+            CheckCartridgeFolder(root,"trimmed.xcz",xcz,keys,original);
+            using(var intact=new MemoryStream(xcz))Check(Packages.PackageDirectory("trimmed.xcz",intact).Count==original.Count);
+            using(var truncated=new MemoryStream(xcz[..^1])){
+                try{Packages.PackageDirectory("truncated.xcz",truncated);throw new Exception("Missing game data was accepted.");}
+                catch(InvalidDataException){}
+            }
+            var prefixed=new byte[0x1000+xcz.Length];xcz.CopyTo(prefixed,0x1000);
+            CheckCartridgeFolder(root,"prefixed-trimmed.xcz",prefixed,keys,original);
+
+            // The NSZ writer rounds an already aligned partition up by a full sector.
+            const string extra = "control.xml";
+            var alignedMembers = secure.Append((extra, Array.Empty<byte>())).ToList();
+            int end = FormatTests.Container(true, alignedMembers).Length;
+            var trailer = new byte[512 - end % 512];
+            alignedMembers[^1] = (extra, trailer);
+            var aligned = cartridge(alignedMembers);
+            long physical = BitConverter.ToInt64(aligned, 0xf000 + 24);
+            Check(physical % 512 == 0);
+            BitConverter.GetBytes(physical + 512).CopyTo(aligned, 0xf000 + 24);
+            string alignedName = "full-sector.xcz";
+            CheckCartridgeFolder(root, alignedName, aligned, keys, original.Append((extra, trailer)).ToList());
+            var installed = Packages.Inspect(Path.Combine(root, alignedName), keys, default);
+            var drive = Directory.CreateDirectory(Path.Combine(root, "full-sector-install")).FullName;
+            Installer.Write(drive, [installed], new Watch(), default);
+            foreach (var content in installed.Files) {
+                var expected = original.Single(f => f.name.StartsWith(content.Id, StringComparison.Ordinal)).data;
+                Check(File.ReadAllBytes(Path.Combine(drive, Installer.RelativeContentPath(content.Id))).SequenceEqual(expected));
+            }
+            foreach (var sample in new[] { ("strict.xci", aligned), ("missing-member-byte.xcz", aligned[..^1]) }) {
+                using var input = new MemoryStream(sample.Item2);
+                try { Packages.PackageDirectory(sample.Item1, input); throw new Exception("Invalid cartridge accepted."); }
+                catch (InvalidDataException) { }
+            }
         }
         CheckCartridgeFolder(root,"plain-meta.xci",cartridge(original.Select(p=>(p.name.Replace(".cnmt.","."),p.data)).ToList()),keys,original);
         foreach (var name in new[]{"solid.nsz","solid-sample.xcz","blocks.nsz"})

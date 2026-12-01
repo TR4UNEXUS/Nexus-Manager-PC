@@ -188,8 +188,11 @@ partial class LibraryWindow:Form
         library.WriteStateChanged+=()=>{LockControls();if(closing&&!library.IsWriting)BeginInvoke(Close);};
         Shown+=async (_,_)=>{ShowPage(Page.Library);RefreshDrives();detector.Start();_=connected.CheckAutomatic();ReleaseNotes.Show(this,true);await CheckDesktopUpdate(false);};
         hats.BusyChanged+=LockControls;
-        DragEnter+=(_,e)=>{if(CanQueue&&e.Data?.GetDataPresent(DataFormats.FileDrop)==true)e.Effect=e.AllowedEffect&DragDropEffects.Copy;};
-        DragDrop+=async (_,e)=>{if(CanQueue&&e.Data?.GetData(DataFormats.FileDrop) is string[] names){ShowPage(Page.Install);await AddAsync(names);}};
+        DragEnter+=(_,e)=>{if(CanQueue&&(page!=Page.Connected||connected.AcceptsDrops)&&e.Data?.GetDataPresent(DataFormats.FileDrop)==true)e.Effect=e.AllowedEffect&DragDropEffects.Copy;};
+        DragDrop+=async (_,e)=>{if(CanQueue&&e.Data?.GetData(DataFormats.FileDrop) is string[] names){
+            if(page==Page.Connected){if(connected.AcceptsDrops)await connected.DropItems(names);return;}
+            ShowPage(Page.Install);await AddAsync(names);
+        }};
         FormClosing+=async (_,e)=>{
             if(ToolBusy){e.Cancel=true;MessageBox.Show(this,"Wait for the current drive operation to finish before closing Manager.","Drive in use");return;}
             if(active!=null||library.IsWriting||discovery!=null){closing=true;discovery?.Cancel();active?.Cancel();library.Cancel();e.Cancel=true;status.Text="Stopping safely…";}

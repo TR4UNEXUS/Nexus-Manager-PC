@@ -12,6 +12,7 @@ public sealed class Catalog
     public HashSet<string> GameNames { get; set; } = [];
     public HashSet<string> GameFiles { get; set; } = [];
     public Dictionary<string, string> Modules { get; set; } = [];
+    public Dictionary<string, string> ModuleDescriptions { get; set; } = [];
     public string[] Defaults { get; set; } = [];
     public static Catalog Current { get; } = Load();
     static Catalog Load()

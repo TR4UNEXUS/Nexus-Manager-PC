@@ -22,8 +22,21 @@ internal static class SwitchFolders
     }
     public const string PortMarker="NexusPort.ready";
     public static readonly byte[] ReadyBytes="NXPORT1\r\n"u8.ToArray();
+    public static List<FileSystemInfo> NroUploadTree(string local){
+        // Publish launchable files only after their data folders and assets have arrived.
+        return PortTree(local).OrderBy(e=>e is FileInfo && e.Extension.Equals(".nro",StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+    public static async Task<string> SendNro(ISwitchConnection link,bool pairedBrowsers,bool usb,string local,IProgress<string> stage,CancellationToken token){
+        string drive=usb?"USB":"SD";
+        if(link is PairedSwitch paired && pairedBrowsers)return await paired.UploadNroFolder(drive,local,stage,token);
+        await link.Upload(usb?UsbPorts:SdPorts,local,true,stage);
+        return drive+":/switch/PC Ports/"+new DirectoryInfo(local).Name;
+    }
     public static List<FileSystemInfo> PortTree(string source){
         var root=new DirectoryInfo(source);var list=new List<FileSystemInfo>();var pending=new Stack<DirectoryInfo>();pending.Push(root);
+        string name=root.Name;
+        if(name.Equals("switch",StringComparison.OrdinalIgnoreCase)||name.Equals("PC Ports",StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Select the app’s own folder inside switch, such as recvx.");
         while(pending.TryPop(out var dir)){
             if(dir.Attributes.HasFlag(FileAttributes.ReparsePoint))throw new IOException("Linked folders cannot be copied as ports.");
             Part(dir.Name);list.Add(dir);

@@ -70,6 +70,10 @@ internal static class NczLayoutTests
 
     public static void Run()
     {
+        const long mib = 1L << 20;
+        Check(Ncz.BlockDecodeWorkers(32, 64 * 1024 * mib, mib) == 32, "A roomy PC should be able to use every core.");
+        Check(Ncz.BlockDecodeWorkers(16, 2 * 1024 * mib, mib) == 3, "Memory must limit parallel decoder windows.");
+        Check(Ncz.BlockDecodeWorkers(16, 0, mib) == 1, "The decoder must fall back to one worker under memory pressure.");
         var body=Enumerable.Range(0,2048).Select(i=>(byte)i).ToArray();
         var frame=RawFrame(body,0x88); // A Zstandard frame declaring a 128 MiB history window.
         Verify(Member(body.Length,402,true,frame),body,true);
@@ -93,6 +97,30 @@ internal static class NczLayoutTests
         Verify(Member(combined.Length,1,false,Index(21,combined.Length,packed,rest)),combined,true);
         Verify(Member(body.Length,65,false,Index(15,body.Length,body)),body,true);
         Verify(Member(body.Length,64,false,Index(15,body.Length,body)),body,false);
+        // Exercise the multi-worker path, including a stored block, a short tail,
+        // and malformed data in a frame other than the first.
+        const int power=20, size=1<<power;
+        var blocks=Enumerable.Range(0,5).Select(i=>Enumerable.Repeat((byte)(i+1),size).ToArray()).ToList();
+        blocks.Add([11,12,13]);
+        var bodyMany=blocks.SelectMany(b=>b).ToArray();
+        var frames=blocks.Select((b,i)=>i%3==0||b.Length<size?b:z.Wrap(b).ToArray()).ToArray();
+        Verify(Member(bodyMany.Length,1,false,Index(power,bodyMany.Length,frames)),bodyMany,false);
+        var solidLarge=Enumerable.Range(0,9*size).Select(i=>(byte)(i*31)).ToArray();
+        var solidEncoded=z.Wrap(solidLarge).ToArray();
+        using(var src=new MemoryStream(Member(solidLarge.Length,1,false,solidEncoded))){
+            var part=new Part("solid.ncz",0,Prefix+solidLarge.Length,src.Length);
+            using var output=new MemoryStream();
+            Ncz.Decode(src,part,(b,n)=>output.Write(b,0,n),default);
+            Check(output.GetBuffer().AsSpan(Prefix,solidLarge.Length).SequenceEqual(solidLarge),"Solid output order changed.");
+            using var cancel=new CancellationTokenSource();
+            try{Ncz.Decode(src,part,(_,n)=>{if(n>Prefix)cancel.Cancel();},cancel.Token);throw new Exception("Cancellation ignored.");}
+            catch(OperationCanceledException){}
+            try{Ncz.Decode(src,part,(_,n)=>{if(n>Prefix)throw new IOException("write stopped");},default);throw new Exception("Write failure ignored.");}
+            catch(IOException e)when(e.Message=="write stopped"){}
+        }
+        Reject(Member(solidLarge.Length,1,false,solidEncoded[..^2]),solidLarge.Length);
+        frames[2]=[..frames[2],0xff];
+        Reject(Member(bodyMany.Length,1,false,Index(power,bodyMany.Length,frames)),bodyMany.Length);
         var reserved=Index(15,body.Length,body);reserved[10]=1;
         Reject(Member(body.Length,1,false,reserved),body.Length);
         var half=z.Wrap(block.AsSpan(0,block.Length/2)).ToArray();
