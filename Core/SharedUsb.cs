@@ -59,7 +59,6 @@ public static class SharedUsb
                     var rel=prefix+"/"+e.Name;
                     if(!names.Add(rel)||rootBytes+Encoding.UTF8.GetByteCount(rel)>255)throw new InvalidDataException("Duplicate or oversized mod path: "+rel);
                     if(e is DirectoryInfo sub){Visit(sub,rel,depth+1);continue;}
-                    if(files.Count>=1536)throw new InvalidDataException("This mod exceeds the Switch limit of 1,536 files.");
                     using var f=File.OpenRead(e.FullName);
                     var hash=Convert.ToHexString(SHA256.HashData(f)).ToLowerInvariant();
                     files.Add(new(e.FullName,rel,f.Length,hash));
@@ -72,6 +71,35 @@ public static class SharedUsb
             result.Add(Bundle(dir.Name,files));
         }
         return result.Count==0?throw new InvalidDataException("Choose atmosphere, contents, or a game title-ID folder containing romfs or exefs."):result;
+    }
+    // Mirrors the two on-SD RomFS index layouts. Only paths and sizes go in the index.
+    public static void CheckModIndex(Mod mod,bool largeIndexAvailable){
+        const int header=640, metadataHeader=104, rootEntry=24, budget=1024*1024;
+        static int Align4(int bytes)=>(bytes+3)&~3;
+        long metadata=metadataHeader+rootEntry, records=0;
+        int count=0;
+        var directories=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach(var file in mod.Files){
+            if(!file.Relative.StartsWith("romfs/",StringComparison.Ordinal))continue;
+            string path=file.Relative[6..];
+            int slash=path.LastIndexOf('/');
+            metadata+=32+Align4(Encoding.UTF8.GetByteCount(path[(slash+1)..]));
+            records+=4+Align4(25+Encoding.UTF8.GetByteCount(path));
+            ++count;
+            while(slash>=0){
+                string parent=path[..slash];
+                if(!directories.Add(parent))break;
+                path=parent;
+                slash=path.LastIndexOf('/');
+                metadata+=24+Align4(Encoding.UTF8.GetByteCount(path[(slash+1)..]));
+            }
+        }
+        bool needsCompact=count>1536 || directories.Count+1>2048 || header+544L*count+metadata>budget;
+        if(!needsCompact)return;
+        if(header+records+metadata>budget)
+            throw new InvalidDataException("The list of file and folder names for this USB mod is too large for the firmware index (1 MiB).");
+        if(!largeIndexAvailable)
+            throw new InvalidDataException("Update Switch Manager and Nexus USB firmware for large USB mods, then reconnect and send the folder again.");
     }
     static Mod Bundle(string id,List<ModFile> files){
         files.Sort((a,b)=>StringComparer.Ordinal.Compare(a.Relative,b.Relative));
@@ -107,7 +135,6 @@ public static class SharedUsb
                 if(files.TryGetValue(f.Relative,out var old)&&old.Hash!=f.Hash)throw new InvalidDataException("Two selected mods provide different versions of "+f.Relative);
                 files.TryAdd(f.Relative,f);
             }
-            if(files.Count>1536)throw new InvalidDataException("This mod exceeds the Switch limit of 1,536 files.");
             output.Add(Bundle(title.Key,files.Values.ToList()));
         }
         return output;

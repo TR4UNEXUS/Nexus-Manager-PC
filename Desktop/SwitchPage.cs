@@ -424,6 +424,7 @@ internal sealed partial class MainWindow
     async Task SendModPaths(string[] paths){
         if(Connection is not PairedSwitch paired || snapshot?.SharedUsbAvailable!=true)throw new IOException("Pair with Switch Manager to send mods.");
         var mods=await Task.Run(()=>SharedUsb.DroppedMods(paths,Token));
+        foreach(var mod in mods)SharedUsb.CheckModIndex(mod,snapshot?.LargeUsbMods==true);
         if(!await Confirm("Send mods",$"Send and register mods for {mods.Count} game(s)? Close the affected games first.","Send"))return;
         int firstFile=1,totalFiles=mods.Sum(mod=>mod.Files.Count);
         foreach(var mod in mods){

@@ -495,6 +495,7 @@ internal sealed partial class ConnectedSwitchPane : UserControl
         if(connection is not PairedSwitch paired)return;
         message.Text="Reading mod files…";
         var mods=await Task.Run(()=>SharedUsb.DroppedMods(paths,lifetime.Token));
+        foreach(var mod in mods)SharedUsb.CheckModIndex(mod,catalog?.LargeUsbMods==true);
         if(MessageBox.Show(this,$"Send and register mods for {mods.Count} game(s)? Close the affected games before continuing.","Send mods",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
         var stage=new Progress<string>(s=>message.Text=s);
         int firstFile=1,totalFiles=mods.Sum(mod=>mod.Files.Count);

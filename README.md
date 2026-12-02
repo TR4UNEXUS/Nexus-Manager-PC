@@ -25,6 +25,12 @@ Open the installer, then start **Nexus Manager for PC** from the Windows Start m
 
 The original PC install and sync workflow requires **Nexus HATS NX1** and **Switch Nexus Manager 0.2.33** or later. Use Switch Manager **0.2.40 or later** for compressed game replacements. For the game-folder workflow below, use **Nexus HATS NX2**, **Nexus Manager for PC 0.1.19** and **Switch Manager 0.2.54** or later.
 
+## Changes in 0.1.41
+
+Send USB game mods with more than 1,536 files from **Mods → Send mod folder**. The game assets stay on the USB drive.
+
+Large mods need the large-USB-mod builds of Switch Manager and Nexus USB firmware. Desktop Manager checks the connected Switch and the size of the file list before uploading. If an update is needed, it tells you before the transfer starts.
+
 ## Changes in 0.1.40
 
 Drop NSP, NSZ, XCI or XCZ files, or a whole folder, onto Direct Play to send games to a paired Switch. Manager finds games in subfolders, skips duplicate files and adds successfully linked games to HOME.

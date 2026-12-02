@@ -15,7 +15,7 @@ internal static class ReleaseNotes
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         shown = true;
-        const string changes = "Drop game files or whole folders onto Direct Play to send them to your paired Switch. Switch Manager 0.2.73 shows the current file, speed and queue position.";
+        const string changes = "Send larger USB game mods from the Mods tab. Manager checks that your Switch Manager and Nexus USB firmware support the mod before sending any files.";
         MessageBox.Show(owner, changes, $"What’s new in Nexus Manager for PC {Version}", MessageBoxButtons.OK,
             MessageBoxIcon.Information);
         try {

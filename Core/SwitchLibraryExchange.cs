@@ -40,6 +40,7 @@ public sealed record ConsoleLibrary(string Session,List<ConsoleLibraryRow> Rows,
     }
     public bool PairedBrowsers {get;private set;}
     public bool ModFoldersAvailable {get;private set;}
+    public bool LargeUsbMods {get;private set;}
     public bool SharedUsbAvailable {get;private set;}
     public HashSet<string> RegisteredMods {get;}=new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string,SortedSet<string>> LinkedFiles {get;}=new(StringComparer.OrdinalIgnoreCase);
@@ -91,6 +92,7 @@ public sealed record ConsoleLibrary(string Session,List<ConsoleLibraryRow> Rows,
                 if(reason=="Browser deletion available"){result.BrowserDeletion=true;continue;}
                 if(reason=="Paired SD and USB browsers available"){result.PairedBrowsers=true;continue;}
                 if(reason=="Mods contents listing available"){result.ModFoldersAvailable=true;continue;}
+                if(reason=="Large USB mod indexes available"){result.LargeUsbMods=true;continue;}
                 if(reason=="Shared USB libraries and game mods available"){result.SharedUsbAvailable=true;continue;}
                 if(reason.StartsWith(mod,StringComparison.Ordinal)&&SharedUsb.Title(reason[mod.Length..])){
                     result.RegisteredMods.Add(reason[mod.Length..]);continue;

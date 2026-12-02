@@ -48,6 +48,15 @@ static class ConnectedLibraryTests
         if(leafDrop.Files.Single().Relative!="romfs/a/test.bin")throw new Exception("Dropped mod file scope.");
         var both=SharedUsb.DroppedMods([modRoot,other],default).Single();
         if(both.Files.Count!=2)throw new Exception("Overlapping mod folder selection.");
+        for(int i=0;i<1600;i++)File.WriteAllBytes(Path.Combine(assets,$"texture-{i}.bin"),[]);
+        var large=SharedUsb.DroppedMods([modRoot,other],default).Single();
+        if(large.Files.Count!=1602)throw new Exception("Large Mods tab selection lost files.");
+        var currentMods=ConsoleLibrary.Parse(sample+"notice\tLarge USB mod indexes available\n");
+        SharedUsb.CheckModIndex(large,currentMods.LargeUsbMods);
+        SharedUsb.CheckModIndex(both,lib.LargeUsbMods);
+        try{SharedUsb.CheckModIndex(large,lib.LargeUsbMods);throw new Exception("Old firmware accepted a large mod.");}catch(InvalidDataException){}
+        var huge=new SharedUsb.Mod(title,"",Enumerable.Range(0,30000).Select(i=>new SharedUsb.ModFile("",$"romfs/x{i}",0,"")).ToList());
+        try{SharedUsb.CheckModIndex(huge,true);throw new Exception("Oversized path index accepted.");}catch(InvalidDataException){}
         string review=new('a',64), path=ModFolders.Root+title+"/romfs";
         var listing=ModFolders.Parse($"NXMOD1\nS\tSD\tok\nS\tUSB\tok\nE\tSD\tRomFS\t5\t{title}\t{review}\t{path}\nE\tUSB\tFolder\t12\t\t-\t{ModFolders.Root}Other\n");
         if(listing.Entries.Count!=2||!listing.Entries[0].CanRemove||listing.Entries[0].Size!=5||listing.Entries[1].CanRemove)throw new Exception("Mod folder storage, size or permissions.");
