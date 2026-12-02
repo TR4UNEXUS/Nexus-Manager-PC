@@ -15,7 +15,7 @@ internal static class ReleaseNotes
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         shown = true;
-        const string changes = "Direct Play now shows when your computer is checking a game and when it is sending it over Wi-Fi. Compressed games are ready to send sooner.";
+        const string changes = "Drop game files or whole folders onto Direct Play to send them to your paired Switch. Switch Manager 0.2.73 shows the current file, speed and queue position.";
         MessageBox.Show(owner, changes, $"What’s new in Nexus Manager for PC {Version}", MessageBoxButtons.OK,
             MessageBoxIcon.Information);
         try {

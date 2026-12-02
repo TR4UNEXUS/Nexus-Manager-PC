@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
     <Product>Nexus Manager</Product>
     <AssemblyName>NexusManager</AssemblyName>
-    <Version>0.1.36</Version>
+    <Version>0.1.40</Version>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
@@ -14,7 +14,7 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.4" />
     <InternalsVisibleTo Include="DesktopChecks" />
     <ProjectReference Include="../Core/Core.csproj" />
-    <Compile Include="../Core/VolumeSpace.cs;../Windows/GameCatalog.cs;../Windows/PairedSwitch.cs;../Windows/BrowserConnection.cs;../Windows/BrowserBatch.cs;../Windows/PairedCleanup.cs;../Windows/PairedDirectPlay.cs;../Windows/SwitchConnection.cs;../Windows/WifiInstallProgress.cs;../Windows/CompressionJob.cs" />
+    <Compile Include="../Core/VolumeSpace.cs;../Windows/GameCatalog.cs;../Windows/PairedSwitch.cs;../Windows/BrowserConnection.cs;../Windows/BrowserBatch.cs;../Windows/PairedCleanup.cs;../Windows/PairedSaves.cs;../Windows/PairedDirectPlay.cs;../Windows/SwitchConnection.cs;../Windows/WifiInstallProgress.cs;../Windows/CompressionJob.cs" />
     <Compile Include="../Windows/ModLabels.cs" />
     <Compile Include="../Hats/*.cs" Exclude="../Hats/WindowsVolumes.cs;../Hats/FormatElevation.cs;../Hats/StorageDeviceInfo.cs" />
     <EmbeddedResource Include="../Hats/catalog.json;../Hats/hats-exclusions.json" LogicalName="Hats.Core.%(Filename)%(Extension)" />

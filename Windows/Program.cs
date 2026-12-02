@@ -358,7 +358,8 @@ partial class LibraryWindow:Form
             {
                 status.Text="Looking for game packages…";
                 var alreadyQueued=queue.ToArray();var token=discovery.Token;
-                var scan=await Task.Run(()=>PackageDiscovery.Scan(batch,alreadyQueued,token),token);
+                var directPlay=gameFolders.Checked;
+                var scan=await Task.Run(()=>PackageDiscovery.Scan(batch,alreadyQueued,token,directPlay),token);
                 token.ThrowIfCancellationRequested();
                 list.BeginUpdate();
                 try

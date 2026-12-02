@@ -57,6 +57,11 @@ static class ConnectedLibraryTests
             File.WriteAllText(Path.Combine(nested,name),"data");
         var queue=PackageDiscovery.Scan([installRoot,Path.Combine(nested,"4.XCZ")],[]);
         if(queue.Files.Count!=4||queue.AlreadyQueued!=1||queue.Files.Any(f=>f.Size!=4))throw new Exception("Recursive Switch install queue.");
+        File.WriteAllText(Path.Combine(nested,"install-only.nsx"),"data");
+        var direct=PackageDiscovery.Scan([installRoot,Path.Combine(nested,"2.NSZ"),nested,Path.Combine(nested,"missing")],[],directPlay:true);
+        if(!direct.Files.Select(f=>Path.GetFileName(f.Path)).SequenceEqual(["1.nsp","2.NSZ","3.xci","4.XCZ"])
+           || direct.AlreadyQueued!=1 || direct.Unreadable!=1)throw new Exception("Direct Play folder and file drop.");
+        if(PackageDiscovery.Scan([Path.Combine(nested,"install-only.nsx")],[]).Files.Count!=1)throw new Exception("Regular install lost NSX support.");
         if(lib.Rows.Count!=3||lib.Rows[0].Name!="Café™"||!lib.Rows[0].CanRequest||lib.Rows[1].CanRequest||lib.Rows[2].CanRequest)throw new Exception("Unsafe remote classification.");
         if(lib.Rows[2].Kind!="nro")throw new Exception("Legacy NRO listed as a port.");
         var homebrew=ConsoleLibrary.Parse(sample+"port\t-\tUppercase\t2\t/switch/homebrew.NRO\nport\t-\tFolder-based port\t0\t\n");

@@ -7,14 +7,14 @@ namespace Nexus.Desktop;
 internal sealed partial class PairedSwitch
 {
     internal async Task SendDirect(string folder,string family,string name,Stream input,string digest,
-        IProgress<UploadSample> progress,CancellationToken cancel,Action checkingExisting)
+        IProgress<UploadSample> progress,CancellationToken cancel,Action checkingExisting,int fileIndex=1,int fileCount=1)
     {
         string path=family+"/"+SwitchFolders.Part(folder)+"/"+digest+"/"+SwitchFolders.Part(name);
-        await SendFile("DIRECTFILE",path,input,progress,cancel,checkingExisting);
+        await SendFile("DIRECTFILE",path,input,progress,cancel,checkingExisting,fileIndex,fileCount);
     }
-    async Task SendFile(string verb,string path,Stream input,IProgress<UploadSample>? progress,CancellationToken cancel,Action? checkingExisting=null)
+    async Task SendFile(string verb,string path,Stream input,IProgress<UploadSample>? progress,CancellationToken cancel,Action? checkingExisting=null,int fileIndex=1,int fileCount=1)
     {
-        await Call(verb,"-",input.Length,path,async(tls,ct)=>{
+        await Call(verb,await QueueArgument("-",fileIndex,fileCount,cancel),input.Length,path,async(tls,ct)=>{
             var reply=await Line(tls,ct,60);
             if(reply=="READY") {
                 progress?.Report(new(0,0));
@@ -36,7 +36,7 @@ internal sealed partial class PairedSwitch
         await SendFile("INDEXFILE",digest+"/"+name,stream,null,token);
         return "/NexusLibrary/"+name;
     }
-    internal async Task SendMod(SharedUsb.Mod mod,IProgress<string> stage,CancellationToken token)
+    internal async Task SendMod(SharedUsb.Mod mod,IProgress<string> stage,CancellationToken token,int firstFile,int totalFiles)
     {
         string root=mod.TitleId+"/"+mod.Bundle+"/";
         for(int i=0;i<mod.Files.Count;i++){
@@ -44,7 +44,7 @@ internal sealed partial class PairedSwitch
             using var source=File.OpenRead(file.Local);
             if(source.Length!=file.Size)throw new IOException("Mod file changed. Select the folder again.");
             stage.Report($"Sending {i+1} of {mod.Files.Count} Â· {file.Relative}");
-            await SendFile("MODFILE",root+file.Hash+"/"+file.Relative,source,null,token);
+            await SendFile("MODFILE",root+file.Hash+"/"+file.Relative,source,null,token,fileIndex:firstFile+i,fileCount:totalFiles);
         }
         stage.Report("Registering the mod on the Switchâ€¦");
         await ApplyFolder("MODAPPLY",root,token);
@@ -74,7 +74,7 @@ internal sealed partial class PairedSwitch
     }
     async Task WaitForFolder(string verb,string nonce,CancellationToken cancel){
         using var wait=CancellationTokenSource.CreateLinkedTokenSource(cancel);
-        wait.CancelAfter(verb is "FILEPASTE" or "FILEREMOVE" or "CLEANSCAN" or "CLEANAPPLY"?TimeSpan.FromHours(12):TimeSpan.FromMinutes(30));
+        wait.CancelAfter(verb is "FILEPASTE" or "FILEREMOVE" or "CLEANSCAN" or "CLEANAPPLY" or "SAVEBACK" or "SAVERESTORE"?TimeSpan.FromHours(12):TimeSpan.FromMinutes(30));
         int missed=0;
         while(true){
             await Task.Delay(800,wait.Token);
@@ -87,6 +87,7 @@ internal sealed partial class PairedSwitch
             if(status is "PENDING" or "WAIT")continue;
             if(status=="DONE")return;
             if(status=="DONE-RECONNECT")return;
+            if(verb.StartsWith("SAVE",StringComparison.Ordinal))throw new IOException("The Switch could not complete the save operation. Check its screen for details. "+status);
             if(verb is "CLEANSCAN" or "CLEANAPPLY")throw new IOException("The Switch could not confirm cleanup. Scan again to see what remains. "+status);
             throw new IOException(verb=="FILEREMOVE"?"Deletion stopped. Refresh the folder to see what remains. "+status:verb=="FILEPASTE"?"Paste stopped. Check the Switch for details and refresh the folder. "+status:verb=="MODREMOVE"?"Mod deletion stopped. Check the message on your Switch, then refresh Mods. "+status:verb=="MODAPPLY"?"The Switch could not register this mod. Check the message on the console. "+status:"Files are on USB. The Switch could not confirm the HOME link. "+status);
         }

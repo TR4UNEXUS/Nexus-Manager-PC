@@ -8,9 +8,19 @@ internal sealed partial class ConnectedSwitchPane
     readonly List<(string Name,string Status)> directResults=[];
     async Task DirectUpload()
     {
-        if(connection is not PairedSwitch link||catalog?.DirectUploads!=true)return;
         using var pick=new OpenFileDialog{Title="Upload Direct Play games",Filter="Direct Play packages|*.nsp;*.xci;*.nsz;*.xcz",Multiselect=true};
-        if(pick.ShowDialog(this)!=DialogResult.OK)return;
+        if(pick.ShowDialog(this)==DialogResult.OK)await DirectUpload(pick.FileNames);
+    }
+    async Task DirectUpload(string[] paths)
+    {
+        if(connection is not PairedSwitch link||catalog?.DirectUploads!=true)return;
+        var token=lifetime.Token;
+        message.Text="Looking for Direct Play games...";
+        var scan=await Task.Run(()=>PackageDiscovery.Scan(paths,[],token,directPlay:true),token);
+        if(scan.Files.Count==0){
+            message.Text="No readable NSP, NSZ, XCI or XCZ files found. Drop game files or a folder containing them.";
+            return;
+        }
         var store=RememberedKeys.Current;
         var keyFile=store.Restore();
         if(keyFile==null){
@@ -20,19 +30,27 @@ internal sealed partial class ConnectedSwitchPane
             keyFile=store.Store;
         }
         var keys=store.Open(keyFile);
-        var token=lifetime.Token;
         var selected=new List<GameFolderPackage>();
         var failures=new List<string>();
         var success=0;directResults.Clear();
-        foreach(var path in pick.FileNames){
+        if(scan.Unreadable>0)failures.Add($"{scan.Unreadable} paths could not be read.");
+        foreach(var file in scan.Files){
+            var path=file.Path;
             message.Text="Reading "+Path.GetFileName(path)+"â€¦";
             try{selected.Add(await Task.Run(()=>GameFolderMetadata.Read(path,keys,token),token));}
             catch(Exception e)when(PackageInstallQueue.CanReport(e)){failures.Add(Path.GetFileName(path)+" â€” "+e.GetBaseException().Message);}
         }
+        if(selected.Count==0){
+            ShowRows();message.Text="No Direct Play games could be read.";
+            MessageBox.Show(this,string.Join("\n",failures),"Direct Play results");return;
+        }
         var root=await link.Browse([]);
         var folders=root.Any(f=>f.Folder&&f.Name.Equals("Games",StringComparison.OrdinalIgnoreCase))?
             await link.Browse(["Games"]):new List<RemoteFile>();
+        int nextFile=1;
         foreach(var group in selected.GroupBy(p=>p.FamilyId)){
+            int fileIndex=nextFile;
+            nextFile+=group.Count();
             string title=GameFolderWriter.SuggestedName(group);
             try{
                 string family=group.Key.ToString("X16"),suffix=" ["+family+"]";
@@ -55,7 +73,7 @@ internal sealed partial class ConnectedSwitchPane
                     });
                     try{
                         await link.SendDirect(folder,family,outputName,package.Content,package.Digest,progress,token,
-                            ()=>message.Text="Checking the existing file on Switch USB · "+title);
+                            ()=>message.Text="Checking the existing file on Switch USB · "+title,fileIndex++,selected.Count);
                     }finally{active=false;uploadBar.Visible=false;}
                 }
                 message.Text="Adding "+title+" to HOMEâ€¦";await link.LinkDirect(family,folder,token);

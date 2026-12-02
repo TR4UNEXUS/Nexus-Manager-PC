@@ -51,6 +51,9 @@ public sealed record ConsoleLibrary(string Session,List<ConsoleLibraryRow> Rows,
         _ => throw new InvalidOperationException("Reconnect using Switch Manager 0.2.64 or later to use this storage.")
     };
     public bool DirectUploads {get;private set;}
+    public bool HasArtworkIndex {get;private set;}
+    public bool HasSaveFiles {get;private set;}
+    public bool HasGameSaves {get;private set;}
     public int ArtworkPages {get;private set;}
     public Dictionary<string,byte[]> Artwork {get;}=new(StringComparer.Ordinal);
     public void ReadArtworkPage(string text,HashSet<string> libraryKeys){
@@ -81,6 +84,9 @@ public sealed record ConsoleLibrary(string Session,List<ConsoleLibraryRow> Rows,
             if(f is ["volume","install-usb",var volume]&&volume.StartsWith("2 - ",StringComparison.Ordinal)&&volume.Length<=128&&!volume.Any(c=>c<32||c is '/' or '\\' or ':')){result.InstallVolume=volume;continue;}
             if(f is ["notice",var reason]){
                 const string mod="USB mod registered ", source="Direct Play source ";
+                if(reason=="Artwork page checksums available"){result.HasArtworkIndex=true;continue;}
+                if(reason=="Save file listings available"){result.HasSaveFiles=true;continue;}
+                if(reason=="Paired game saves available"){result.HasGameSaves=true;continue;}
                 if(reason=="Paired cleanup available"){result.PairedCleanup=true;continue;}
                 if(reason=="Browser deletion available"){result.BrowserDeletion=true;continue;}
                 if(reason=="Paired SD and USB browsers available"){result.PairedBrowsers=true;continue;}

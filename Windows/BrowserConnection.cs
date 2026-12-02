@@ -52,12 +52,12 @@ internal sealed partial class PairedSwitch : IBrowserStorage
         string ack=await Call("FILEDIR","-",0,args,(tls,ct)=>Line(tls,ct),token);
         if(ack!="OK")throw new IOException($"Could not create {dest.Volume}:{path}. {ack}");
     }
-    async Task UploadBrowserFile(RemoteDirectory dest,FileInfo entry,string path,IProgress<string> stage,IProgress<UploadSample>? progress,CancellationToken token){
+    async Task UploadBrowserFile(RemoteDirectory dest,FileInfo entry,string path,IProgress<string> stage,IProgress<UploadSample>? progress,CancellationToken token,int index,int count){
         string prefix=FormattableString.Invariant($"{dest.Volume}|{dest.Generation}|");
         stage.Report("Uploading "+entry.Name);
         await using var source=File.OpenRead(entry.FullName);
         var sha=Convert.ToHexString(await SHA256.HashDataAsync(source,token)).ToLowerInvariant();source.Position=0;
-        await Call("FILEPUT","-",source.Length,prefix+sha+"|"+path,async(tls,ct)=>{
+        await Call("FILEPUT",await QueueArgument("-",index,count,token),source.Length,prefix+sha+"|"+path,async(tls,ct)=>{
             var ack=await Line(tls,ct,60);
             if(ack!="READY")throw new IOException(ack=="EXISTS"?"A file already exists there.":"Could not start the upload. "+ack);
             await WifiInstallProgress.Copy(source,tls,progress,ct);
@@ -78,18 +78,20 @@ internal sealed partial class PairedSwitch : IBrowserStorage
         string target=apps.Child(root.Name);
         if(apps.Items.Any(i=>i.Name.Equals(root.Name,StringComparison.OrdinalIgnoreCase)))
             throw new IOException($"{volume}:{target} already exists. Review its contents before sending the folder again.");
+        int fileIndex=0,fileCount=tree.Count(entry=>entry is FileInfo);
         foreach(var entry in tree){
             token.ThrowIfCancellationRequested();
             if((entry.Attributes & FileAttributes.ReparsePoint)!=0)throw new IOException("A linked file or folder was found in the NRO folder.");
             string relative=Path.GetRelativePath(root.FullName,entry.FullName);
             string path=relative=="."?target:target+"/"+string.Join('/',relative.Split(Path.DirectorySeparatorChar).Select(SwitchFolders.Part));
             if(entry is DirectoryInfo)await CreateBrowserDirectory(apps,path,token);
-            else await UploadBrowserFile(apps,(FileInfo)entry,path,stage,null,token);
+            else await UploadBrowserFile(apps,(FileInfo)entry,path,stage,null,token,++fileIndex,fileCount);
         }
         return volume+":"+target;
     }
     internal async Task UploadBrowser(RemoteDirectory dest,IEnumerable<string> input,IProgress<string> stage,IProgress<UploadSample>? progress,CancellationToken token){
         var errors=new List<string>();
+        var files=new List<(FileInfo Entry,string Path)>();
         var work=new Stack<(FileSystemInfo Entry,string Path)>();
         foreach(var path in input.Reverse()){
             FileSystemInfo e=Directory.Exists(path)?new DirectoryInfo(path):new FileInfo(path);
@@ -106,8 +108,14 @@ internal sealed partial class PairedSwitch : IBrowserStorage
                         work.Push((file,path+"/"+SwitchFolders.Part(file.Name)));
                     continue;
                 }
-                await UploadBrowserFile(dest,(FileInfo)entry,path,stage,progress,token);
+                files.Add(((FileInfo)entry,path));
             }catch(Exception e)when(e is IOException or InvalidDataException or UnauthorizedAccessException){errors.Add(path+" — "+e.Message);}
+        }
+        for(int index=0;index<files.Count;index++){
+            token.ThrowIfCancellationRequested();
+            var (entry,path)=files[index];
+            try{await UploadBrowserFile(dest,entry,path,stage,progress,token,index+1,files.Count);}
+            catch(Exception e)when(e is IOException or InvalidDataException or UnauthorizedAccessException){errors.Add(path+" - "+e.Message);}
         }
         if(errors.Count!=0)throw new IOException(string.Join(Environment.NewLine,errors.Take(25))+(errors.Count>25?$"\n{errors.Count-25} more failures.":""));
     }

@@ -86,7 +86,7 @@ internal sealed class SwitchCable : ISwitchConnection
         foreach(dynamic item in folder.Items())items.Add(new((string)item.Name,(bool)item.IsFolder,(bool)item.IsFolder?0:Convert.ToInt64(item.ExtendedProperty("System.Size")??item.Size)));
         return items;
     });
-    public Task Upload(string volume,string source,bool directory,IProgress<string> progress,IProgress<UploadSample>? bytes=null)=>Run<bool>(shell=>{
+    public Task Upload(string volume,string source,bool directory,IProgress<string> progress,IProgress<UploadSample>? bytes=null,int fileIndex=1,int fileCount=1)=>Run<bool>(shell=>{
         var entries=directory?SwitchFolders.PortTree(source):null;
         dynamic folder=Volume(shell,volume);var name=SwitchFolders.Part(Path.GetFileName(source));
         foreach(dynamic child in folder.Items())if(string.Equals((string)child.Name,name,StringComparison.OrdinalIgnoreCase))

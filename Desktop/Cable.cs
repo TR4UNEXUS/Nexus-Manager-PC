@@ -55,7 +55,7 @@ internal sealed class Cable : ISwitchConnection
         }
         return files;
     }
-    public async Task Upload(string volume,string source,bool directory,IProgress<string> progress,IProgress<UploadSample>? bytes=null)
+    public async Task Upload(string volume,string source,bool directory,IProgress<string> progress,IProgress<UploadSample>? bytes=null,int fileIndex=1,int fileCount=1)
     {
         var parent=Path.GetDirectoryName(Path.GetFullPath(source))!;
         foreach(var f in directory?SwitchFolders.PortTree(source):new List<FileSystemInfo>{new FileInfo(source)}){

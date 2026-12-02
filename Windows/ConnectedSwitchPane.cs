@@ -11,7 +11,9 @@ internal sealed partial class ConnectedSwitchPane : UserControl
     readonly ProgressBar uploadBar=new(){Dock=DockStyle.Bottom,Height=8,Maximum=1000,Visible=false,AccessibleName="Overall Wi-Fi upload progress"};
     readonly ListView rows=new NexusTable{Dock=DockStyle.Fill,View=View.Details,ShowItemToolTips=true,FullRowSelect=true,MultiSelect=false,HideSelection=false};
     readonly FlowLayoutPanel actions=new(){Dock=DockStyle.Fill,AutoSize=true,WrapContents=true};
-    enum LibraryView { Games, Nros, DirectPlay, Mods, Tickets, Browser, SdBrowser, Cleanup }
+    enum LibraryView { Games, Nros, DirectPlay, Mods, Tickets, Browser, SdBrowser, Cleanup, Saves }
+    readonly Button saveFiles,saveExport,saveImport,saveRestore,saveRefresh;
+    List<GameSave>? gameSaves;
     LibraryView view=LibraryView.Games;
     readonly Dictionary<LibraryView,WorkspaceTab> tabs=[];
     ImageList? artImages;
@@ -73,7 +75,7 @@ internal sealed partial class ConnectedSwitchPane : UserControl
         foreach(var (section,label,icon) in new[]{
             (LibraryView.Games,"Switch games",WorkspaceIcon.Library),(LibraryView.Nros,"NROs",WorkspaceIcon.Homebrew),
             (LibraryView.DirectPlay,"Direct Play",WorkspaceIcon.Play),(LibraryView.Mods,"Mods",WorkspaceIcon.Hats),
-            (LibraryView.Tickets,"Ticket Manager",WorkspaceIcon.Ticket),(LibraryView.Browser,"USB browser",WorkspaceIcon.Folder),(LibraryView.SdBrowser,"SD Card Browser",WorkspaceIcon.Folder),(LibraryView.Cleanup,"Clean up",WorkspaceIcon.Formatter)}){
+            (LibraryView.Saves,"Saves",WorkspaceIcon.Folder),(LibraryView.Tickets,"Ticket Manager",WorkspaceIcon.Ticket),(LibraryView.Browser,"USB browser",WorkspaceIcon.Folder),(LibraryView.SdBrowser,"SD Card Browser",WorkspaceIcon.Folder),(LibraryView.Cleanup,"Clean up",WorkspaceIcon.Formatter)}){
             var tab=new WorkspaceTab(label,icon,()=>_ = SelectView(section)){
                 Dock=DockStyle.None,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Margin=new Padding(0,2,8,4)
             };
@@ -98,7 +100,7 @@ internal sealed partial class ConnectedSwitchPane : UserControl
             try{foreach(ListViewItem row in rows.Items)row.Selected=true;}
             finally{bulkSelecting=false;rows.EndUpdate();Ready();}
         };
-        rows.DoubleClick+=async (_,_)=>{if(!Busy&&Selected is RemoteFile{Folder:true} f)await Run(async()=>{path.Add(SwitchFolders.Part(f.Name));try{await ListFiles();}catch{path.RemoveAt(path.Count-1);throw;}});};
+        rows.DoubleClick+=async (_,_)=>{if(!Busy&&Selected is GameSave&&catalog?.HasSaveFiles==true){await Run(ViewSaveFiles);return;}if(!Busy&&Selected is RemoteFile{Folder:true} f)await Run(async()=>{path.Add(SwitchFolders.Part(f.Name));try{await ListFiles();}catch{path.RemoveAt(path.Count-1);throw;}});};
         var body=new Panel{Dock=DockStyle.Fill};body.Controls.Add(rows);body.Controls.Add(welcome);
         grid.Controls.Add(body,0,2);
         sendGame=Button("Install files…",Install);
@@ -121,7 +123,12 @@ internal sealed partial class ConnectedSwitchPane : UserControl
         exportLibrary=Button("Export USB library…",ExportLibrary);
         rescanCleanup=Button("Scan again",ScanCleanup);
         deleteClean=Button("Delete selected…",()=>RemoveCleanup(false));deleteAllClean=Button("Delete all…",()=>RemoveCleanup(true));
-        actions.Controls.AddRange([rescanCleanup,deleteClean,deleteAllClean,sendGame,installFolder,cutFile,copyFile,pasteFile,uploadFiles,deleteFile,sendPort,sendDirect,sendMods,refreshMods,deleteMod,exportLibrary,remove,removeFolder]);grid.Controls.Add(actions,0,3);var status=new Panel{Dock=DockStyle.Fill};status.Controls.Add(message);status.Controls.Add(uploadBar);grid.Controls.Add(status,0,4);Controls.Add(grid);Reset();
+        saveFiles=Button("View save files",ViewSaveFiles);
+        saveExport=Button("Back up to computer…",()=>ManageSave(false,false));
+        saveImport=Button("Restore from computer…",()=>ManageSave(true,false));
+        saveRestore=Button("Restore SD backup…",()=>ManageSave(true,true));
+        saveRefresh=Button("Refresh saves",LoadSaves);
+        actions.Controls.AddRange([saveFiles,saveExport,saveImport,saveRestore,saveRefresh,rescanCleanup,deleteClean,deleteAllClean,sendGame,installFolder,cutFile,copyFile,pasteFile,uploadFiles,deleteFile,sendPort,sendDirect,sendMods,refreshMods,deleteMod,exportLibrary,remove,removeFolder]);grid.Controls.Add(actions,0,3);var status=new Panel{Dock=DockStyle.Fill};status.Controls.Add(message);status.Controls.Add(uploadBar);grid.Controls.Add(status,0,4);Controls.Add(grid);Reset();
         rows.AllowDrop=true;
         rows.DragEnter+=(_,e)=>{if(AcceptsDrops&&e.Data?.GetDataPresent(DataFormats.FileDrop)==true)e.Effect=DragDropEffects.Copy;};
         rows.DragDrop+=async (_,e)=>{if(e.Data?.GetData(DataFormats.FileDrop) is string[] paths)await DropItems(paths);};
@@ -133,20 +140,12 @@ internal sealed partial class ConnectedSwitchPane : UserControl
         var previous=view;view=next;
         if(InBrowser)await Run(async()=>{
             try{await ListFiles();}catch{view=previous;if(InBrowser)await ListFiles();else ShowRows();throw;}
-        });else if(next==LibraryView.Mods)await Run(LoadMods);else ShowRows();
+        });else if(next==LibraryView.Saves)await Run(LoadSaves);else if(next==LibraryView.Mods)await Run(LoadMods);else ShowRows();
     }
     async Task<ConsoleLibrary> ReadLibrary(ISwitchConnection link){
         var result=ConsoleLibrary.Parse(await link.Library());
-        if(result.ArtworkPages==0)return result;
-        var keys=result.Rows.Select(row=>row.ArtworkKey).Where(k=>k.Length>0).ToHashSet(StringComparer.Ordinal);
-        for(int page=0;page<result.ArtworkPages;++page){
-            lifetime.Token.ThrowIfCancellationRequested();
-            try{result.ReadArtworkPage(await link.Library(FormattableString.Invariant($"icons-{page:D4}.tsv")),keys);}
-            catch(Exception e)when(e is IOException or UnauthorizedAccessException or System.Net.WebException or
-                System.Runtime.InteropServices.COMException or System.Net.Sockets.SocketException or InvalidDataException){
-                result.Notices.Add("Some artwork could not be loaded.");break;
-            }
-        }
+        try{await LibraryArtworkCache.Load(result,file=>link.Library(file),lifetime.Token);}
+        catch(Exception e)when(e is IOException or UnauthorizedAccessException or System.Net.WebException or System.Runtime.InteropServices.COMException or System.Net.Sockets.SocketException or InvalidDataException){result.Notices.Add("Some artwork could not be loaded.");}
         return result;
     }
     void BindArtwork(){
@@ -167,7 +166,7 @@ internal sealed partial class ConnectedSwitchPane : UserControl
         artImages=images;
     }
     void Reset(){
-        connection=null;catalog=null;modFolders=null;browserBatch.Clear();browserDirectory=null;cleanup=null;sdPath.Clear();usbPath.Clear();directResults.Clear();rows.Items.Clear();path.Clear();view=LibraryView.Games;BindArtwork();
+        connection=null;catalog=null;gameSaves=null;modFolders=null;browserBatch.Clear();browserDirectory=null;cleanup=null;sdPath.Clear();usbPath.Clear();directResults.Clear();rows.Items.Clear();path.Clear();view=LibraryView.Games;BindArtwork();
         browsing=false;
         welcome.SetMessage(trust!=null&&transport.SelectedIndex==0?"Looking for your paired Switch":"Connect your Switch",transport.SelectedIndex switch{
             0 when trust!=null=>"Open Nexus Manager on your Switch and keep both devices on the same network.",
@@ -195,6 +194,11 @@ internal sealed partial class ConnectedSwitchPane : UserControl
         driveFilter.Visible=loaded&&view is LibraryView.Nros or LibraryView.Mods;
         gameLocation.Visible=gameSort.Visible=loaded&&view==LibraryView.Games;
         gameLocation.Enabled=gameSort.Enabled=!Busy;
+        saveFiles.Visible=view==LibraryView.Saves;
+        saveFiles.Enabled=!Busy&&Selected is GameSave&&connection is PairedSwitch&&catalog?.HasSaveFiles==true;
+        saveImport.Visible=saveExport.Visible=saveRestore.Visible=saveRefresh.Visible=view==LibraryView.Saves;
+        saveRefresh.Enabled=!Busy&&connection is PairedSwitch&&catalog?.HasGameSaves==true;
+        saveImport.Enabled=saveExport.Enabled=saveRestore.Enabled=saveRefresh.Enabled&&Selected is GameSave;
         bool clean=view==LibraryView.Cleanup;
         rescanCleanup.Visible=deleteClean.Visible=deleteAllClean.Visible=clean;
         rescanCleanup.Enabled=!Busy&&connection is PairedSwitch&&catalog?.PairedCleanup==true;
@@ -246,6 +250,53 @@ internal sealed partial class ConnectedSwitchPane : UserControl
         var entries=await Task.Run(()=>ConsoleLibrary.MountedMap(chooser.SelectedPath));
         connection=null;catalog=new("",entries,[]);view=LibraryView.Games;path.Clear();BindArtwork();ShowRows();
     }
+    async Task LoadSaves(){
+        gameSaves=null;ShowRows();
+        if(connection is not PairedSwitch paired||catalog?.HasGameSaves!=true)return;
+        gameSaves=await paired.GameSaves(lifetime.Token);ShowRows();
+    }
+    async Task ViewSaveFiles(){
+        if(Selected is not GameSave save||connection is not PairedSwitch paired||catalog?.HasSaveFiles!=true)return;
+        message.Text="Reading save files for "+save.Name+"…";
+        var listing=await paired.InspectSave(save,lifetime.Token);
+        message.Text=save.Name+" · "+listing.Summary;
+        using var dialog=new Form{Text=save.Name+" · Save files",StartPosition=FormStartPosition.CenterParent,Size=new(780,480),MinimumSize=new(450,280)};
+        var grid=new TableLayoutPanel{Dock=DockStyle.Fill,RowCount=3,ColumnCount=1,Padding=new(12)};
+        grid.RowStyles.Add(new(SizeType.AutoSize));grid.RowStyles.Add(new(SizeType.Percent,100));grid.RowStyles.Add(new(SizeType.AutoSize));
+        var heading=new Label{AutoSize=true,Text=save.User+" · "+listing.Summary,Margin=new Padding(3,3,3,10)};
+        var list=new ListView{Dock=DockStyle.Fill,View=View.Details,FullRowSelect=true,VirtualMode=true};
+        list.Columns.Add("Save file",505);list.Columns.Add("Size in bytes",150,HorizontalAlignment.Right);
+        list.RetrieveVirtualItem+=(_,e)=>{var f=listing.Files[e.ItemIndex];e.Item=new ListViewItem([f.Path,f.Bytes.ToString("N0")]);};
+        list.Resize+=(_,_)=>list.Columns[0].Width=Math.Max(180,list.ClientSize.Width-list.Columns[1].Width-SystemInformation.VerticalScrollBarWidth-4);
+        list.VirtualListSize=listing.Files.Count;
+        var close=new Button{Text="Close",DialogResult=DialogResult.OK,AutoSize=true,Anchor=AnchorStyles.Right};
+        grid.Controls.Add(heading,0,0);grid.Controls.Add(list,0,1);grid.Controls.Add(close,0,2);
+        dialog.Controls.Add(grid);dialog.CancelButton=close;dialog.ShowDialog(this);
+    }
+    async Task ManageSave(bool restore,bool onCard){
+        if(Selected is not GameSave save||connection is not PairedSwitch paired)return;
+        var token=lifetime.Token;
+        SaveCopy? copy=null;string? folder=null;
+        if(onCard){
+            var backups=await paired.SaveCopies(save,token);
+            if(backups.Count==0){message.Text="No compatible backups for this player and game.";return;}
+            using var dialog=new Form{Text="Choose a save backup",StartPosition=FormStartPosition.CenterParent,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,MinimizeBox=false,MaximizeBox=false,FormBorderStyle=FormBorderStyle.FixedDialog};
+            var layout=new FlowLayoutPanel{AutoSize=true,FlowDirection=FlowDirection.TopDown,Padding=new Padding(12)};
+            var list=new ComboBox{Width=420,DropDownStyle=ComboBoxStyle.DropDownList};
+            list.Items.AddRange(backups.Select(b=>(object)(b.Label+" · "+b.Folder)).ToArray());list.SelectedIndex=0;
+            var buttons=new FlowLayoutPanel{AutoSize=true};var choose=new Button{Text="Choose",DialogResult=DialogResult.OK};var cancel=new Button{Text="Cancel",DialogResult=DialogResult.Cancel};
+            buttons.Controls.AddRange([choose,cancel]);layout.Controls.AddRange([new Label{AutoSize=true,Text=save.Name+" · "+save.User},list,buttons]);
+            dialog.Controls.Add(layout);dialog.AcceptButton=choose;dialog.CancelButton=cancel;
+            if(dialog.ShowDialog(this)!=DialogResult.OK)return;copy=backups[list.SelectedIndex];
+        }else{
+            using var picker=new FolderBrowserDialog{Description=restore?"Choose the Nexus backup folder containing backup.txt":"Choose where to keep your save backup",UseDescriptionForTitle=true};
+            if(picker.ShowDialog(this)!=DialogResult.OK)return;folder=picker.SelectedPath;
+        }
+        if(!restore){message.Text="Backing up "+save.Name+"…";message.Text="Backup saved to "+await paired.BackUpToComputer(save,folder!,token);return;}
+        if(MessageBox.Show(this,$"Replace progress in {save.Name} for {save.User}? Close the game first. A backup of the current progress will be kept on the SD card.","Restore save",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        message.Text="Restoring "+save.Name+"…";
+        message.Text=copy==null?await paired.RestoreFromComputer(save,folder!,token):await paired.RestoreCopy(save,copy,token);
+    }
     static string Bytes(long value)=>value>=1024L*1024*1024?$"{value/(1024d*1024*1024):0.00} GiB":$"{value/(1024d*1024):0.0} MiB";
     void FitLibraryColumns(){
         int width=rows.ClientSize.Width;
@@ -261,7 +312,7 @@ internal sealed partial class ConnectedSwitchPane : UserControl
         }else if(!enabled && rows.Columns.Count==6){
             rows.Columns.RemoveAt(5);rows.Columns[1].Width=90;rows.Columns[2].Width=170;
         }
-        rows.Columns[1].Text="Type";
+        rows.Columns[1].Text="Type";rows.Columns[3].Text="Size";
         FitLibraryColumns();
     }
     void ShowRows(){
@@ -269,6 +320,13 @@ internal sealed partial class ConnectedSwitchPane : UserControl
         try{
             rows.Items.Clear();if(catalog==null)return;
             UseModColumns(view==LibraryView.Mods);
+            if(view==LibraryView.Saves){
+                rows.SmallImageList=artImages;rows.Columns[0].Text="Game";rows.Columns[2].Text="Player";rows.Columns[3].Text="Reserved";rows.Columns[3].Width=100;rows.Columns[4].Text="Title ID";
+                if(gameSaves!=null)foreach(var save in gameSaves)
+                    rows.Items.Add(new ListViewItem([save.Name,"Save",save.User,Bytes(save.Bytes),save.Title],artIndices.GetValueOrDefault("g:"+save.Title,0)){Tag=save});
+                message.Text=gameSaves!=null?$"{gameSaves.Count} game saves"+(catalog.HasSaveFiles?"":" · Switch Manager 0.2.72 or later is needed to view files."):connection is PairedSwitch && catalog.HasGameSaves?"Reading game saves…":"Pair over Wi-Fi with Switch Manager 0.2.71 or later to manage saves.";
+                return;
+            }
             if(view==LibraryView.Cleanup){
                 rows.MultiSelect=true;rows.SmallImageList=null;
                 rows.Columns[0].Text="Game";rows.Columns[1].Text="Item";rows.Columns[2].Text="Storage";rows.Columns[3].Width=110;rows.Columns[4].Text="Content or rights ID";
@@ -297,7 +355,7 @@ internal sealed partial class ConnectedSwitchPane : UserControl
                 foreach(var game in directResults)rows.Items.Add(new ListViewItem([game.Name,"Direct Play",game.Status,"",""]));
                 message.Text=connection is not PairedSwitch?"Connect using paired Wi-Fi to upload Direct Play games.":
                     !catalog.DirectUploads?"Connect a USB drive and open Switch Manager 0.2.63 or later.":
-                    "Choose NSP, XCI, NSZ or XCZ files. Completed games are added to HOME.";
+                    "Drop NSP, NSZ, XCI or XCZ files or folders here to add games to HOME.";
                 return;
             }
             rows.SmallImageList=view is LibraryView.Games or LibraryView.Nros?artImages:null;
@@ -342,12 +400,19 @@ internal sealed partial class ConnectedSwitchPane : UserControl
     }
     bool CanDropOn(LibraryView target)=>!Busy&&connection!=null&&(target switch{
         LibraryView.Games=>true,
+        LibraryView.DirectPlay=>connection is PairedSwitch && catalog?.DirectUploads==true,
         LibraryView.Mods=>connection is PairedSwitch && catalog?.SharedUsbAvailable==true,
         LibraryView.Browser or LibraryView.SdBrowser=>connection is PairedSwitch && catalog?.PairedBrowsers==true,
         _=>false
     });
     internal bool AcceptsDrops=>CanDropOn(view)&&(!InBrowser||browserDirectory!=null);
-    internal Task DropItems(string[] paths)=>!AcceptsDrops?Task.CompletedTask:Run(()=>view==LibraryView.Games?InstallPaths(paths):view==LibraryView.Mods?SendModPaths(paths):BrowserUpload(paths));
+    internal Task DropItems(string[] paths)=>!AcceptsDrops?Task.CompletedTask:Run(()=>view switch{
+        LibraryView.Games=>InstallPaths(paths),
+        LibraryView.DirectPlay=>DirectUpload(paths),
+        LibraryView.Mods=>SendModPaths(paths),
+        LibraryView.Browser or LibraryView.SdBrowser=>BrowserUpload(paths),
+        _=>Task.CompletedTask
+    });
     RemoteFile[] SelectedFiles() => rows.SelectedItems.Cast<ListViewItem>().Select(row=>row.Tag).OfType<RemoteFile>().ToArray();
     BrowserFeedback BrowserFeedback() => new(ConfirmBrowserSelection, text=>message.Text=text, ListFiles);
     async Task ScanCleanup(){
@@ -432,7 +497,11 @@ internal sealed partial class ConnectedSwitchPane : UserControl
         var mods=await Task.Run(()=>SharedUsb.DroppedMods(paths,lifetime.Token));
         if(MessageBox.Show(this,$"Send and register mods for {mods.Count} game(s)? Close the affected games before continuing.","Send mods",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
         var stage=new Progress<string>(s=>message.Text=s);
-        foreach(var mod in mods)await paired.SendMod(mod,stage,lifetime.Token);
+        int firstFile=1,totalFiles=mods.Sum(mod=>mod.Files.Count);
+        foreach(var mod in mods){
+            await paired.SendMod(mod,stage,lifetime.Token,firstFile,totalFiles);
+            firstFile+=mod.Files.Count;
+        }
         catalog=await ReadLibrary(paired);BindArtwork();await LoadMods();message.Text=$"Registered mods for {mods.Count} game(s). Restart the games to use them.";
     }
     string? ChooseInstallDrive(int count){
@@ -492,7 +561,7 @@ internal sealed partial class ConnectedSwitchPane : UserControl
                     message.Text=prefix+(sample.BytesPerSecond==0 ? "Upload sent. Finishing on Switch…" :
                         $"{Path.GetFileNameWithoutExtension(file)}   ·   {fraction:P0}   ·   {sample.BytesPerSecond/1048576:F1} MiB/s");
                 });
-                try{await connection.Upload(destination,file,false,progress,bytes);sent+=length;++completed;}
+                try{await connection.Upload(destination,file,false,progress,bytes,index,queue.Count);sent+=length;++completed;}
                 catch(Exception e)when(PackageInstallQueue.CanReport(e)){sent+=length;failed.Add(Path.GetFileName(file)+" — "+e.GetBaseException().Message);}
                 finally{active=false;}
             }

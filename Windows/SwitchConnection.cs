@@ -10,7 +10,7 @@ internal interface ISwitchConnection
 {
     Task<string> Library(string file="library.tsv");
     Task<List<RemoteFile>> Browse(string[] path);
-    Task Upload(string volume,string source,bool directory,IProgress<string> progress,IProgress<UploadSample>? bytes=null);
+    Task Upload(string volume,string source,bool directory,IProgress<string> progress,IProgress<UploadSample>? bytes=null,int fileIndex=1,int fileCount=1);
 }
 internal static class SwitchFolders
 {
@@ -95,7 +95,7 @@ internal sealed class SwitchFtp : ISwitchConnection
         }
         return result;
     }
-    public async Task Upload(string volume,string source,bool directory,IProgress<string> progress,IProgress<UploadSample>? bytes=null){
+    public async Task Upload(string volume,string source,bool directory,IProgress<string> progress,IProgress<UploadSample>? bytes=null,int fileIndex=1,int fileCount=1){
         var files=directory?SwitchFolders.PortTree(source):new List<FileSystemInfo>{new FileInfo(source)};
         var parent=Path.GetDirectoryName(Path.GetFullPath(source))!;
         foreach(var item in files){

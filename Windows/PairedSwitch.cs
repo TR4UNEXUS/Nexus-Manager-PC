@@ -59,7 +59,20 @@ internal sealed partial class PairedSwitch(WifiSwitch device,string token) : ISw
             if(buf[0]==10)return result.ToString();result.Append((char)buf[0]);
         }throw new InvalidDataException("Invalid reply from the Switch.");
     }
-    internal Task<string> Hello(CancellationToken cancel)=>Call("HELLO","-",0,"",(tls,ct)=>Line(tls,ct),cancel);
+    bool? supportsQueue;
+    internal async Task<string> Hello(CancellationToken cancel){
+        var reply=await Call("HELLO","queue1",0,"",(tls,ct)=>Line(tls,ct),cancel);
+        if(reply is "OK" or "OK QUEUE1"){
+            supportsQueue=reply=="OK QUEUE1";
+            return "OK";
+        }
+        return reply;
+    }
+    async Task<string> QueueArgument(string argument,int index,int count,CancellationToken cancel){
+        if(index<1 || count<index)return argument;
+        if(supportsQueue==null)await Hello(cancel);
+        return supportsQueue==true ? FormattableString.Invariant($"queue1/{index}/{count}/{argument}") : argument;
+    }
     internal Task<string> Pair(string pin,CancellationToken cancel)=>Call("PAIR",pin,0,"",(tls,ct)=>Line(tls,ct),cancel);
     async Task<string> Data(string op,string path,CancellationToken cancel){
         return await Call(op,"-",0,path,async(tls,ct)=>{
@@ -118,7 +131,7 @@ internal sealed partial class PairedSwitch(WifiSwitch device,string token) : ISw
         throw new IOException("The Switch has not confirmed the result. Reconnect and check the library before trying again.");
     }
     internal bool ReviewOnSwitch {get; private set;}
-    public async Task Upload(string volume,string source,bool directory,IProgress<string> progress,IProgress<UploadSample>? bytes=null){
+    public async Task Upload(string volume,string source,bool directory,IProgress<string> progress,IProgress<UploadSample>? bytes=null,int fileIndex=1,int fileCount=1){
         var verb=volume switch{ConsoleLibrary.SdCard=>"GAMESDCARD",ConsoleLibrary.SystemMemory=>"GAMEUSERCARD",SwitchFolders.UsbPorts=>"PORTUSB",SwitchFolders.SdPorts=>"PORTSD",SwitchFolders.Requests=>"REQUEST",_ when volume.StartsWith("2 - ",StringComparison.Ordinal)=>"GAME",_=>throw new ArgumentException("Unsupported destination.")};
         var items=directory?SwitchFolders.PortTree(source):new List<FileSystemInfo>{new FileInfo(source)};
         var parent=Path.GetDirectoryName(Path.GetFullPath(source))!;
@@ -127,8 +140,11 @@ internal sealed partial class PairedSwitch(WifiSwitch device,string token) : ISw
             progress.Report("Reading game details…");
             preview=await WifiGamePreview.Read(source,CancellationToken.None);
         }
+        if(directory){fileIndex=0;fileCount=items.Count(item=>item is FileInfo);}
         async Task Put(string path,Stream input){
-            await Call(verb,verb=="REQUEST"?"review1":preview==null?"-":"card1",input.Length,path,async(tls,ct)=>{
+            var argument=verb=="REQUEST"?"review1":preview==null?"-":"card1";
+            if(verb!="REQUEST")argument=await QueueArgument(argument,fileIndex,fileCount,CancellationToken.None);
+            await Call(verb,argument,input.Length,path,async(tls,ct)=>{
                 string reply=await Line(tls,ct);
                 if(reply=="CARD1" && preview!=null){
                     await preview.Write(tls,ct);
@@ -161,7 +177,7 @@ internal sealed partial class PairedSwitch(WifiSwitch device,string token) : ISw
             progress.Report("Sending "+path);
             if(item is DirectoryInfo){string status=await Call(verb=="PORTSD"?"MKSD":"MKUSB","-",0,path,(tls,ct)=>Line(tls,ct),CancellationToken.None);
                 if(status!="OK")throw new IOException("The destination folder already exists or could not be created: "+path);}
-            else{using var file=File.OpenRead(item.FullName);await Put(path,file);}
+            else{if(directory)++fileIndex;using var file=File.OpenRead(item.FullName);await Put(path,file);}
         }
         if(directory){using var marker=new MemoryStream(SwitchFolders.ReadyBytes);await Put(SwitchFolders.Part(Path.GetFileName(source))+"/"+SwitchFolders.PortMarker,marker);}
     }

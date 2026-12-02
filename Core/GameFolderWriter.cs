@@ -38,7 +38,7 @@ public sealed class GameFolderWriter(string root, Func<string, GameFolderPackage
     sealed record Plan(GameFolderPackage Package, long InputBytes, DateTime LastWriteUtc, GameFolderPreparation? Preparation);
     readonly Dictionary<string,GameFolderPackage> known = new(Names);
 
-    static bool Supported(string path) => Path.GetExtension(path).ToLowerInvariant() is ".nsp" or ".nsz" or ".xci" or ".xcz";
+    internal static bool Supported(string path) => Path.GetExtension(path).ToLowerInvariant() is ".nsp" or ".nsz" or ".xci" or ".xcz";
     static string LinkPath(string path) => Path.GetExtension(path).ToLowerInvariant() switch { ".nsz"=>Path.ChangeExtension(path,".nsp"), ".xcz"=>Path.ChangeExtension(path,".xci"), _=>path };
     static bool Excluded(string leaf) => leaf.StartsWith('.') || leaf.StartsWith('$') || SystemNames.Contains(leaf);
     static bool ReservedFolder(string name) => Excluded(name) || Parts.Contains(name) || CollectionNames.Contains(name);

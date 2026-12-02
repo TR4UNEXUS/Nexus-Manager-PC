@@ -25,6 +25,12 @@ Open the installer, then start **Nexus Manager for PC** from the Windows Start m
 
 The original PC install and sync workflow requires **Nexus HATS NX1** and **Switch Nexus Manager 0.2.33** or later. Use Switch Manager **0.2.40 or later** for compressed game replacements. For the game-folder workflow below, use **Nexus HATS NX2**, **Nexus Manager for PC 0.1.19** and **Switch Manager 0.2.54** or later.
 
+## Changes in 0.1.40
+
+Drop NSP, NSZ, XCI or XCZ files, or a whole folder, onto Direct Play to send games to a paired Switch. Manager finds games in subfolders, skips duplicate files and adds successfully linked games to HOME.
+
+With Switch Manager 0.2.73, the Switch shows the current game or file, transfer speed, progress and its place in the queue. You can also back up and restore game saves over Wi-Fi, view the files inside a save and see how much space each one uses. Manager remembers game icons so your library loads faster the next time.
+
 ## Changes in 0.1.36
 
 Windows shows when it is checking a Direct Play file on the PC and when it is sending it to the Switch over Wi-Fi. Pair with Switch Manager 0.2.70 to use the updated transfer. For trimmed XCI files that previously finished uploading but failed to appear on HOME, use Nexus HATS NX3. You can link the copy already on USB.
@@ -39,7 +45,7 @@ On a paired Switch, the Mods tab shows the names and purposes of recognized syst
 
 ## Manage a paired Switch over Wi-Fi
 
-Use Nexus Manager 0.2.70 on the Switch and 0.1.36 on your computer. Open **Library & storage → Connect a PC** on the Switch to pair once. Next time, open Manager on both devices on the same network.
+Use Nexus Manager 0.2.73 on the Switch and 0.1.40 on your computer. Open **Library & storage → Connect a PC** on the Switch to pair once. Next time, open Manager on both devices on the same network.
 
 In **Switch connected → Direct Play**, choose **Upload games to USB**. The PC converts NSZ to NSP and XCZ to XCI. NSP and XCI can be sent as supplied. The Switch adds the completed games to HOME. Keep the USB drive connected while playing.
 

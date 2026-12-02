@@ -5,7 +5,7 @@ public sealed record PackageScan(IReadOnlyList<QueuedFile> Files,int Unreadable,
 
 public static class PackageDiscovery
 {
-    public static PackageScan Scan(IEnumerable<string> inputs, IEnumerable<string> queued, CancellationToken cancel = default)
+    public static PackageScan Scan(IEnumerable<string> inputs, IEnumerable<string> queued, CancellationToken cancel = default, bool directPlay = false)
     {
         var files = new List<QueuedFile>();
         var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
@@ -33,7 +33,7 @@ public static class PackageDiscovery
                     children.Sort(StringComparer.OrdinalIgnoreCase);
                     for (var i=children.Count-1;i>=0;i--) pending.Push(children[i]);
                 }
-                else if (Packages.SupportedFile(full))
+                else if (directPlay ? GameFolderWriter.Supported(full) : Packages.SupportedFile(full))
                 {
                     if (known.Contains(full)) { duplicates++; continue; }
                     var size = new FileInfo(full).Length;

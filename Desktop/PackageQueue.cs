@@ -18,8 +18,8 @@ internal sealed partial class MainWindow
             new TextBlock{Text=Path.GetFileName(f.Path)},Hint($"{Size(f.Size)}   {f.Path}")));
         async Task Add(IEnumerable<string> paths)
         {
-            var known=files.Select(f=>f.Path).ToArray();var scan=await Task.Run(()=>PackageDiscovery.Scan(paths,known,Token));
-            foreach(var f in scan.Files)if(!direct||!f.Path.EndsWith(".nsx",StringComparison.OrdinalIgnoreCase))files.Add(f);
+            var known=files.Select(f=>f.Path).ToArray();var scan=await Task.Run(()=>PackageDiscovery.Scan(paths,known,Token,directPlay:direct));
+            foreach(var f in scan.Files)files.Add(f);
             status.Text=$"{files.Count} queued · {scan.Unreadable} unreadable · {scan.AlreadyQueued} duplicates";
         }
         var panel=Page(Stack(Hint(direct?"Drop packages or folders here. Copy to USB groups games, updates and DLC and prepares a Switch import.":"Drop packages or folders here. Review the queue, then install to the selected USB drive."),
@@ -29,7 +29,12 @@ internal sealed partial class MainWindow
                 Button(direct?"Copy to USB":"Install to USB",direct?Direct:Install)),
             direct?new TextBlock{IsVisible=false}:Row(compressInstall,Button("Scan savings",ScanQueue))),list);
         DragDrop.SetAllowDrop(panel,true);
+        panel.AddHandler(DragDrop.DragOverEvent,(_,e)=>{
+            e.DragEffects=!busy&&e.DataTransfer.TryGetFiles()!=null?DragDropEffects.Copy:DragDropEffects.None;
+            e.Handled=true;
+        });
         panel.AddHandler(DragDrop.DropEvent,async (_,e)=>{
+            e.Handled=true;
             var items=e.DataTransfer.TryGetFiles()?.Select(x=>x.TryGetLocalPath()).OfType<string>().ToArray();
             if(items!=null)await Run(()=>Add(items));
         });
