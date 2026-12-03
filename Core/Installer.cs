@@ -85,7 +85,7 @@ public static class Installer
         static void Check(Content c,byte[] digest)
         {
             if(Packages.Hex(digest.AsSpan(0,16))!=c.Id || (c.ExpectedHash!=null&&!digest.SequenceEqual(c.ExpectedHash)))
-                throw new InvalidDataException("Content verification failed for "+c.Id+". Existing files were kept.");
+                throw new InvalidDataException("The data for "+c.Id+" does not match the expected content hash. An invalid header signature by itself is allowed.");
         }
 
         // The temporary name is exclusively owned under the library lock. A

@@ -172,6 +172,32 @@ try {
         if(args.Length>=3){
             var keys=Packages.OpenKeys(args[0]);
             var shared=Packages.Inspect(args[2],keys,default);
+            var ticketlessPath=Path.Combine(Path.GetDirectoryName(args[1])!,"ticketless.nsp");
+            if(File.Exists(ticketlessPath)){
+                var mixed=Directory.CreateDirectory(Path.Combine(root,"mixed-health-library")).FullName;
+                var other=Packages.Inspect(ticketlessPath,keys,default);
+                Installer.Write(mixed,[shared,other],new Watch(),default);
+                var clean=Library.Scan(mixed,keys,default);
+                var healthy=clean.Games.Single(g=>g.Id==shared.Games[0].Id);
+                var damaged=clean.Games.Single(g=>g.Id==other.Games[0].Id);
+                var payload=damaged.Members.Single().Metadata.InstalledContent.Single();
+                var damagedPath=Path.Combine(mixed,Installer.RelativeContentPath(payload.Id));
+                using(var f=File.OpenWrite(damagedPath))f.SetLength(payload.Size-1);
+                var degraded=Library.Scan(mixed,keys,default);
+                Assert(degraded.Unidentified==1 && degraded.DeletionWarning==null &&
+                    !degraded.Games.Single(g=>g.Id==damaged.Id).Complete,"Identified payload damage is local to its game");
+                Reject(()=>Library.Delete(mixed,keys,damaged,default,()=>{}));
+                var metaPath=Path.Combine(mixed,Installer.RelativeContentPath(damaged.Members.Single().MetaId));
+                var originalMeta=File.ReadAllBytes(metaPath);
+                File.WriteAllBytes(metaPath,originalMeta[..^1]);
+                var unsafeScan=Library.Scan(mixed,keys,default);
+                Assert(unsafeScan.DeletionWarning?.Contains(Path.GetFileName(metaPath))==true,"Identify the unreadable ownership record");
+                Reject(()=>Library.Delete(mixed,keys,healthy,default,()=>{}));
+                File.WriteAllBytes(metaPath,originalMeta);
+                Library.Delete(mixed,keys,healthy,default,()=>{});
+                Assert(File.Exists(damagedPath) && File.Exists(metaPath) && Library.Scan(mixed,keys,default).Games.Single().Id==damaged.Id,
+                    "Delete the independent game and retain the damaged game's files");
+            }
             Installer.Write(drive,[shared],new Watch(),default);
             var inventory=Library.Scan(drive,keys,default);Assert(inventory.Games.Count==2 && inventory.Unidentified==0,"Scan existing drive");
             var family=inventory.Games.Single(g=>g.Id==package.Games[0].Id);

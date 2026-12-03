@@ -57,7 +57,7 @@ sealed class UsbLibraryPane : UserControl
         var tools=new TableLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,ColumnCount=7,RowCount=3};
         tools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));for(int i=0;i<6;i++)tools.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.Controls.Add(tools,0,1);
-        refresh=LibraryWindow.ButtonFor("Refresh",()=>{sessionEstimates.Clear();bar.Clear();Reload();});remove=LibraryWindow.ButtonFor("Delete selected…",async()=>await Change(false));
+        refresh=LibraryWindow.ButtonFor("Refresh",()=>{sessionEstimates.Clear();bar.Clear();Reload();});remove=LibraryWindow.ButtonFor("Delete game…",async()=>await Change(false));
         import=LibraryWindow.ButtonFor("Create Switch import",async()=>await CreateImport());
         recover=LibraryWindow.ButtonFor("Recover library",async()=>await Change(true));recover.Visible=false;
         compress=LibraryWindow.ButtonFor("Compress game…",async()=>{if(compressing)write?.Cancel();else await CompressGame();});
@@ -114,8 +114,8 @@ sealed class UsbLibraryPane : UserControl
         refresh.Enabled=idle && volume!=null && keyPath!=null;
         recover.Enabled=idle && recover.Visible;
         import.Enabled=idle && !recover.Visible && covers.SelectedItems.Count>0 && covers.SelectedItems.Cast<ListViewItem>().All(r=>r.Tag is Family g && g.Complete);
-        remove.Enabled=idle && !recover.Visible && inventory?.Unidentified==0 && covers.SelectedItems.Count>0 &&
-            covers.SelectedItems.Cast<ListViewItem>().All(row=>row.Tag is Family {DirectFolder:null} g && g.Complete && (g.Id>>56)==1);
+        remove.Enabled=idle && inventory!=null && covers.SelectedItems.Count>0;
+        remove.Text=covers.SelectedItems.Count>1?"Delete games…":"Delete game…";
         scanSavings.Text=savingsScan!=null?"Cancel scan":"Scan savings";
         scanSavings.Enabled=savingsScan!=null||(idle&&!recover.Visible&&inventory?.Games.Count>0);
         compress.Text=compressing?"Cancel compression":"Compress game…";
@@ -296,7 +296,7 @@ sealed class UsbLibraryPane : UserControl
             bool hasGames=inventory.Games.Count!=0;split.Visible=hasGames;empty.Visible=!hasGames;
             if(!hasGames)empty.SetMessage("No games listed",inventory.Unidentified>0?"This drive contains files Manager could not identify.":"Use Install games to add packages to this drive.");
             status.Text=message??(result.pending?"An interrupted deletion needs recovery.":inventory.Unidentified>0?
-                $"{inventory.Games.Count} games · {inventory.Unidentified} unidentified files · deletion unavailable":
+                $"{inventory.Games.Count} games · {inventory.Unidentified} USB file(s) need checking":
                 inventory.Games.Count==0?"No installed games found on this USB drive.":$"{inventory.Games.Count} games on {target.Root}");
         }catch(OperationCanceledException){}
         catch(Exception ex){if(current==scan&&!IsDisposed){Clear();empty.SetMessage("Could not load this library","Check the drive and key file, then choose Refresh.");status.Text=ex.Message;}}
@@ -451,6 +451,16 @@ sealed class UsbLibraryPane : UserControl
         if(write!=null||scan!=null||volume is not Volume target||keyPath is not string keys)return;
         var selected=covers.SelectedItems.Cast<ListViewItem>().Select(i=>(Family)i.Tag!).ToList();
         if(!recovery&&(!remove.Enabled||selected.Count==0))return;
+        if(!recovery){
+            string? reason=recover.Visible?"Choose Recover library to finish the interrupted deletion first.":inventory?.DeletionWarning;
+            foreach(var game in selected){
+                if(reason!=null)break;
+                if(game.DirectFolder!=null)reason=game.Name+" is a Direct Play folder. Use Switch Manager to unlink it.";
+                else if((game.Id>>56)!=1)reason=game.Name+" uses a title ID that PC deletion does not support.";
+                else if(!game.Complete)reason=game.Name+" needs a file check.\n\n"+game.Members.SelectMany(m=>m.Issues).FirstOrDefault();
+            }
+            if(reason!=null){MessageBox.Show(this,reason,"Delete USB games",MessageBoxButtons.OK,MessageBoxIcon.Information);return;}
+        }
         var question=recovery?"Recover the interrupted USB deletion?":
             "Permanently remove the USB files for these games, including their updates and DLC?\n\n"+
             string.Join("\n",selected.Take(10).Select(g=>g.Name))+(selected.Count>10?$"\n… and {selected.Count-10} more":"")+

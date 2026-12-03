@@ -23,7 +23,12 @@ public record Family(ulong Id,string Name,List<Member> Members,long Bytes,bool C
     public string? DirectFolder { get; init; }
     public byte[]? Icon {get;init;}
 }
-public record Inventory(List<Family> Games,int Unidentified,Dictionary<string,long> Files);
+public record Inventory(List<Family> Games,int Unidentified,Dictionary<string,long> Files)
+{
+    public string? DeletionBlocker {get;init;}
+    public string? DeletionWarning => DeletionBlocker is null ? null :
+        "Manager could not check which games share files. Check this file and refresh the USB library.\n\n"+DeletionBlocker;
+}
 public record DeleteResult(int Files,long Bytes,int Shared,string Receipt);
 
 public static class Library
@@ -40,6 +45,9 @@ public static class Library
         var registered=Installer.LocalPath(root,"registered");
         Dictionary<string,long> files=[];
         List<Member> members=[];Dictionary<string,ControlInfo> controls=[];int unknown=0;
+        string? blocker=null;
+        var damagedPayloads=new Dictionary<string,(byte ExpectedType,string Detail)>();
+        string Describe(string path,string reason)=>Path.GetRelativePath(root,path)+" — "+reason;
         var compressedContent=new HashSet<string>();
         if(!System.IO.Directory.Exists(registered))return new([],0,files);
         foreach(var folder in System.IO.Directory.EnumerateDirectories(registered)){
@@ -49,12 +57,20 @@ public static class Library
             foreach(var path in System.IO.Directory.EnumerateFiles(folder,"*.nca")){
                 token.ThrowIfCancellationRequested();
                 string id=Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
-                if(!Hex(id,32)||!ContentPath(root,id).Equals(path,StringComparison.OrdinalIgnoreCase)){unknown++;continue;}
-                if(!files.TryAdd(id,new FileInfo(path).Length)){unknown++;continue;}
+                if(!Hex(id,32)||!ContentPath(root,id).Equals(path,StringComparison.OrdinalIgnoreCase)){
+                    unknown++;blocker??=Describe(path,"Unexpected content filename or location.");continue;
+                }
+                if(!files.TryAdd(id,new FileInfo(path).Length)){
+                    unknown++;blocker??=Describe(path,"Duplicate content ID.");continue;
+                }
+                byte expectedType=0;
                 try {
                     using var input=File.OpenRead(path);
                     using var storage=new StreamStorage(input,true);
                     var nca=new Nca(keys,storage);
+                    expectedType=nca.Header.ContentType switch{
+                        NcaContentType.Program=>1,NcaContentType.Data=>2,NcaContentType.Control=>3,_=>0
+                    };
                     Need(nca.Header.NcaSize==input.Length,"Truncated NCA");
                     if(readControls && nca.Header.ContentType is NcaContentType.Program or NcaContentType.Data){
                         for(int i=0;i<4;i++)if(nca.Header.IsSectionEnabled(i)&&nca.Header.GetFsHeader(i).ExistsCompressionLayer()){
@@ -70,9 +86,23 @@ public static class Library
                         case NcaContentType.Control when readControls:
                             var control=ControlInfo.Read(nca);if(control!=null)controls[id]=control;break;
                     }
-                }catch(Exception ex) when(ex is not OperationCanceledException and not OutOfMemoryException){unknown++;}
+                }catch(Exception ex) when(ex is not OperationCanceledException and not OutOfMemoryException){
+                    unknown++;
+                    var detail=Describe(path,ex.Message);
+                    if(expectedType==0)blocker??=detail;
+                    else damagedPayloads.Add(id,(expectedType,detail));
+                }
                 if(files.Count%128==0)status?.Invoke($"Reading USB library · {files.Count} files");
             }
+        }
+        // Only an independently read ownership manifest can identify a damaged
+        // payload. Unreadable headers and manifests still block all removals.
+        if(damagedPayloads.Count>0 && blocker==null){
+            var unmatched=damagedPayloads.Keys.ToHashSet();
+            foreach(var reference in members.SelectMany(m=>m.Metadata.References))
+                if(damagedPayloads.TryGetValue(reference.Id,out var payload)&&payload.ExpectedType==reference.Type)
+                    unmatched.Remove(reference.Id);
+            if(unmatched.Count>0)blocker=damagedPayloads[unmatched.First()].Detail;
         }
         List<Family> games=[];
         foreach(var group in members.GroupBy(m=>m.Metadata.Family)){
@@ -82,6 +112,7 @@ public static class Library
                 foreach(var r in required){
                     if(!files.TryGetValue(r.Id,out long size))issues.Add($"Missing file {r.Id}.nca");
                     else if(size!=r.Size)issues.Add($"Size mismatch for {r.Id}.nca ({size:N0} of {r.Size:N0} bytes)");
+                    else if(damagedPayloads.TryGetValue(r.Id,out var payload))issues.Add(payload.Detail);
                 }
                 var version=required.Where(r=>r.Type==3).Select(r=>controls.GetValueOrDefault(r.Id)?.DisplayVersion).FirstOrDefault(v=>v!=null);
                 return m with {DisplayVersion=version,Issues=issues,Bytes=AllIds(m).Sum(id=>files.GetValueOrDefault(id))};
@@ -114,7 +145,7 @@ public static class Library
                 {Compression=state,Icon=artwork.Select(c=>c.Icon).FirstOrDefault(icon=>icon!=null)});
         }
         if(readControls)CompressedReplacement.IdentifyPreviousCopies(root,games,token);
-        return new(games.OrderBy(g=>g.Name,StringComparer.CurrentCultureIgnoreCase).ToList(),unknown,files);
+        return new(games.OrderBy(g=>g.Name,StringComparer.CurrentCultureIgnoreCase).ToList(),unknown,files){DeletionBlocker=blocker};
     }
 
     // Little-endian, versioned receipt. Paths and commands are never accepted from the drive.
@@ -193,9 +224,10 @@ public static class Library
 
     public static DeleteResult Delete(string root,KeySet keys,Family selected,CancellationToken token,Action check)
     {
+        if(selected.DirectFolder!=null)throw new InvalidDataException("Use Switch Manager to unlink a Direct Play folder.");
         check();using var guard=Lock(root);CompressedReplacement.Recover(root,check);Recover(root,check);
         var now=Scan(root,keys,token,readControls:false);
-        Need(now.Unidentified==0,"Some USB files could not be identified. Deletion is blocked until their ownership can be checked.");
+        if(now.DeletionWarning is {} warning)throw new InvalidDataException(warning);
         var game=now.Games.SingleOrDefault(g=>g.Id==selected.Id);
         Need(game!=null && (game.Id>>56)==1 && game.Complete && Receipt(game).SequenceEqual(Receipt(selected)),"This game changed or is outside the supported deletion format. Refresh the library before deleting.");
         var protectedIds=now.Games.Where(g=>g.Id!=selected.Id).SelectMany(g=>g.Members).SelectMany(AllIds).ToHashSet();

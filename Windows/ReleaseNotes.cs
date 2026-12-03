@@ -15,7 +15,7 @@ internal static class ReleaseNotes
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         shown = true;
-        const string changes = "Send larger USB game mods from the Mods tab. Manager checks that your Switch Manager and Nexus USB firmware support the mod before sending any files.";
+        const string changes = "You can delete a healthy USB game even if another game has a damaged file, when Manager can tell which game owns it. Shared files stay on the drive. If Manager cannot check ownership, it tells you which file needs attention.";
         MessageBox.Show(owner, changes, $"What’s new in Nexus Manager for PC {Version}", MessageBoxButtons.OK,
             MessageBoxIcon.Information);
         try {

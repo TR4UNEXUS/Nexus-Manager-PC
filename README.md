@@ -25,6 +25,14 @@ Open the installer, then start **Nexus Manager for PC** from the Windows Start m
 
 The original PC install and sync workflow requires **Nexus HATS NX1** and **Switch Nexus Manager 0.2.33** or later. Use Switch Manager **0.2.40 or later** for compressed game replacements. For the game-folder workflow below, use **Nexus HATS NX2**, **Nexus Manager for PC 0.1.19** and **Switch Manager 0.2.54** or later.
 
+## Changes in 0.1.42
+
+You can delete a healthy USB game even if another game has a damaged file, when Manager can tell which game owns it. Shared files stay on the drive. If Manager cannot check ownership, it tells you which file needs attention.
+
+On Windows, select the game in the upper USB library list and choose **Delete game**. The confirmation includes its updates and DLC.
+
+PC installs accept modified packages with an invalid NCA header signature when their game data matches the package manifest. If the certificate is missing, the Switch may need permission it already holds to launch the game.
+
 ## Changes in 0.1.41
 
 Send USB game mods with more than 1,536 files from **Mods → Send mod folder**. The game assets stay on the USB drive.
