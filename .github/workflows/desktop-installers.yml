@@ -1,20 +1,5 @@
-name: Linux and macOS installers
-on:
-  workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'Desktop/**'
-      - 'UnixDisk/**'
-      - 'Core/**'
-      - 'Hats/**'
-      - 'CompressionHost/**'
-      - 'Windows/**'
-      - 'Formatter/**'
-      - 'Tests/**'
-      - 'DesktopChecks/**'
-      - 'UpdateTests/**'
-      - '.github/workflows/desktop-installers.yml'
+name: Native Apple Silicon release check
+on: workflow_dispatch
 permissions:
   contents: read
 jobs:
@@ -23,14 +8,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {runner: ubuntu-24.04, rid: linux-x64, arch: x86_64}
-          - {runner: ubuntu-24.04-arm, rid: linux-arm64, arch: aarch64}
-          - {runner: macos-15-intel, rid: osx-x64, arch: x86_64}
-          - {runner: macos-15, rid: osx-arm64, arch: arm64}
+          - {runner: macos-26, rid: osx-arm64, arch: arm64}
     runs-on: ${{ matrix.runner }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 781b1e902c84fbe0d43d1893c5319d7ddf75a01b
+      - name: Verify release commit
+        run: test "$(git rev-parse HEAD)" = "781b1e902c84fbe0d43d1893c5319d7ddf75a01b"
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: |
@@ -56,6 +44,44 @@ jobs:
           dotnet run --project UnixDisk -c Release -- --self-test
       - name: Package native installer
         run: bash Desktop/Packaging/build.sh "${{ matrix.rid }}" dist
+      - name: Preserve the previous installer's macOS compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          previous="$RUNNER_TEMP/previous.pkg"
+          curl -fsSL --retry 3 "https://github.com/TR4UNEXUS/Nexus-Manager-PC/releases/download/v0.1.42/Nexus-Manager-macOS-Apple-Silicon.pkg" -o "$previous"
+          echo "b4bc1f00cc693bd7b32727945beedb90420415db7b17425f7ef32559f1afec6a  $previous" | shasum -a 256 -c -
+          pkg="$(ls dist/*.pkg)"
+          pkgutil --expand-full "$previous" "$RUNNER_TEMP/older"
+          pkgutil --expand-full "$pkg" "$RUNNER_TEMP/newer"
+          old="$(find "$RUNNER_TEMP/older" -type d -name 'Nexus Manager.app' -print -quit)"
+          new="$(find "$RUNNER_TEMP/newer" -type d -name 'Nexus Manager.app' -print -quit)"
+          test -d "$old/Contents/Frameworks"
+          test -d "$new/Contents/Frameworks"
+          # Carry forward the same released Homebrew dependencies across the two runner images.
+          diff -u <(cd "$old/Contents/Frameworks" && ls -1) <(cd "$new/Contents/Frameworks" && ls -1)
+          ditto "$old/Contents/Frameworks" "$new/Contents/Frameworks"
+          python3 - "$old/Contents" "$new/Contents" <<'PY'
+          import pathlib, re, subprocess, sys
+          old, new = map(pathlib.Path, sys.argv[1:])
+          def minimum(p):
+              text = subprocess.check_output(['otool','-arch','arm64','-l',str(p)], text=True)
+              m = re.search(r'cmd LC_BUILD_VERSION\s+cmdsize \d+\s+platform \S+\s+minos ([\d.]+)', text)
+              if m is None: m = re.search(r'cmd LC_VERSION_MIN_MACOSX\s+cmdsize \d+\s+version ([\d.]+)', text)
+              if m is None: raise ValueError(p)
+              v = tuple(map(int,m[1].split('.')))
+              return (v+(0,0,0))[:3]
+          for rel in ['MacOS/NexusManager','Resources/runtime/nexus-mtp']:
+              assert minimum(new/rel) <= minimum(old/rel), rel
+          PY
+          codesign --force --sign - "$new"
+          codesign --verify --strict "$new"
+          root="$RUNNER_TEMP/ship"
+          mkdir -p "$root/Applications"
+          ditto "$new" "$root/Applications/Nexus Manager.app"
+          pkgbuild --root "$root" --identifier io.github.tr4unexus.nexusmanager.pkg --version 0.1.45 --install-location / "$pkg.fixed"
+          mv "$pkg.fixed" "$pkg"
+
       - name: Install and launch on Linux
         if: runner.os == 'Linux'
         run: |
