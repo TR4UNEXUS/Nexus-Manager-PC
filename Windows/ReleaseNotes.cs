@@ -15,7 +15,7 @@ internal static class ReleaseNotes
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         shown = true;
-        const string changes = "You can delete a healthy USB game even if another game has a damaged file, when Manager can tell which game owns it. Shared files stay on the drive. If Manager cannot check ownership, it tells you which file needs attention.";
+        const string changes = "Browse SMB and NFS shares from a paired Switch. Select a game folder to link its base game, updates and DLC to HOME. With Nexus HATS NX4, you can keep the link on microSD and play from your server without a USB drive.";
         MessageBox.Show(owner, changes, $"What’s new in Nexus Manager for PC {Version}", MessageBoxButtons.OK,
             MessageBoxIcon.Information);
         try {

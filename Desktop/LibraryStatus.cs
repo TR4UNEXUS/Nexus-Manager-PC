@@ -81,7 +81,7 @@ internal sealed partial class MainWindow
         if(automatic && (previous==version || previous==null)){if(previous==null)Preferences.Write("seen-release",version);return;}
         var dialog=new Window{Title=$"What’s new in Nexus Manager {version}",Width=510,SizeToContent=SizeToContent.Height,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var ok=new Button{Content="Done"};ok.Click+=(_,_)=>dialog.Close();
-        var panel=Stack(Hint("You can delete a healthy USB game even if another game has a damaged file, when Manager can tell which game owns it. Shared files stay on the drive. If Manager cannot check ownership, it tells you which file needs attention."),ok);
+        var panel=Stack(Hint("Browse SMB and NFS shares from a paired Switch. Select a game folder to link its base game, updates and DLC to HOME. With Nexus HATS NX4, you can keep the link on microSD and play from your server without a USB drive."),ok);
         panel.Margin=new Thickness(20);dialog.Content=panel;await dialog.ShowDialog(this);Preferences.Write("seen-release",version);
     }
 }

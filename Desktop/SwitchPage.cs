@@ -41,6 +41,7 @@ internal sealed partial class MainWindow
             var folders=await StorageProvider.OpenFolderPickerAsync(new(){Title="Choose package folders",AllowMultiple=true});
             await InstallPaths(folders.Select(f=>f.TryGetLocalPath()).OfType<string>().ToArray());
         });
+        var networkExplorer=Button("Browse SMB / NFS…",BrowseNetworkGames);
         var direct=Button("Direct Playâ€¦",SendDirect);
         var export=Button("Export USB libraryâ€¦",ExportLibrary);
         var nro=Button("Send NRO folderâ€¦",SendPort);
@@ -67,6 +68,7 @@ internal sealed partial class MainWindow
             modButton.IsVisible=deleteMod.IsVisible=tab==4;
             deleteMod.IsEnabled=link is PairedSwitch && remote.SelectedItem is ModEntry{CanRemove:true};
             sendGame.IsVisible=folder.IsVisible=export.IsVisible=tab==0;
+            networkExplorer.IsVisible=tab==DirectPlayTab;networkExplorer.IsEnabled=link is PairedSwitch;
             direct.IsVisible=tab is 0 or DirectPlayTab;
             direct.IsEnabled=link is PairedSwitch && snapshot?.DirectUploads==true;
             nro.IsVisible=tab==1;remove.IsVisible=tab is 0 or 1 or 2;
@@ -100,7 +102,7 @@ internal sealed partial class MainWindow
             Row(Button("Find Switch",FindSwitch),devices,code,Button("Pair / connect",Connect),Button("Forget",Forget)),
             Row(ftp,Button("Connect FTP",async()=>{await ReadRemote(new SwitchFtp(ftp.Text??""));}),Button("USB cableâ€¦",OpenCable),Button("Open saved libraryâ€¦",OpenMap)),
             Row(category,gameLocation,gameSort,driveFilter,Button("Refresh",async()=>{if(BrowserOpen||category.SelectedIndex is 4 or 6 or 7 or DirectPlayTab)await ShowRemote();else await ReadRemote(Connection);}),up),
-            Row(modButton,deleteMod,sendGame,folder,direct,export,nro,remove,cut,copy,paste,upload,deleteFile,deleteClean,deleteAllClean,saveFiles,saveOut,saveIn,saveSD)),remote);
+            Row(modButton,deleteMod,sendGame,folder,direct,networkExplorer,export,nro,remove,cut,copy,paste,upload,deleteFile,deleteClean,deleteAllClean,saveFiles,saveOut,saveIn,saveSD)),remote);
         bool AcceptDrop()=>!busy&&link!=null&&(category.SelectedIndex==0||
             category.SelectedIndex==DirectPlayTab&&link is PairedSwitch&&snapshot?.DirectUploads==true||
             category.SelectedIndex==4&&link is PairedSwitch&&snapshot?.SharedUsbAvailable==true||

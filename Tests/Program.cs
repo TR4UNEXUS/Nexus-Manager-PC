@@ -172,6 +172,34 @@ try {
         if(args.Length>=3){
             var keys=Packages.OpenKeys(args[0]);
             var shared=Packages.Inspect(args[2],keys,default);
+            // A Switch-created Direct Play metadata link is exactly 512 bytes.
+            // Its manifest still protects any content shared with another game.
+            {
+                var linkedRoot=Directory.CreateDirectory(Path.Combine(root,"linked-and-installed")).FullName;
+                Installer.Write(linkedRoot,[shared,package],new Watch(),default);
+                var backing=Path.Combine(linkedRoot,"source.nsp");
+                File.Copy(args[2],backing);
+                var entry=shared.Files.Single(e=>e.IsMeta);
+                var record=new byte[512];
+                "NXPKREF1"u8.CopyTo(record);record[8]=1;
+                BinaryPrimitives.WriteInt64LittleEndian(record.AsSpan(16),new FileInfo(backing).Length);
+                BinaryPrimitives.WriteInt64LittleEndian(record.AsSpan(24),entry.Part.Offset);
+                BinaryPrimitives.WriteInt64LittleEndian(record.AsSpan(32),entry.Part.Size);
+                Convert.FromHexString(entry.Id).CopyTo(record,40);
+                "/source.nsp"u8.CopyTo(record.AsSpan(56));
+                var link=Path.Combine(linkedRoot,Installer.RelativeContentPath(entry.Id));
+                File.WriteAllBytes(link,record);
+                var withLinks=Library.Scan(linkedRoot,keys,default);
+                Assert(withLinks.DeletionWarning==null && withLinks.LinkedIds.Contains(entry.Id),"Read linked metadata");
+                var independent=withLinks.Games.Single(g=>g.Id==package.Games[0].Id);
+                record[24]^=1;File.WriteAllBytes(link,record);
+                Reject(()=>Library.Delete(linkedRoot,keys,independent,default,()=>{}));
+                record[24]^=1;File.WriteAllBytes(link,record);
+                Library.Delete(linkedRoot,keys,independent,default,()=>{});
+                Assert(File.Exists(backing) && File.Exists(link) && Library.Scan(linkedRoot,keys,default).Games.Single().Complete,
+                    "Delete independent game while keeping linked game and shared files");
+                Console.WriteLine("Mixed Direct Play library deletion and invalid-link protection passed.");
+            }
             var ticketlessPath=Path.Combine(Path.GetDirectoryName(args[1])!,"ticketless.nsp");
             if(File.Exists(ticketlessPath)){
                 var mixed=Directory.CreateDirectory(Path.Combine(root,"mixed-health-library")).FullName;

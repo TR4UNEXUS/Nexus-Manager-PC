@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Buffers.Binary;
 using System.Text;
 using LibHac.Common;
 using LibHac.Common.Keys;
@@ -26,6 +27,7 @@ public record Family(ulong Id,string Name,List<Member> Members,long Bytes,bool C
 public record Inventory(List<Family> Games,int Unidentified,Dictionary<string,long> Files)
 {
     public string? DeletionBlocker {get;init;}
+    public HashSet<string> LinkedIds {get;init;}=[];
     public string? DeletionWarning => DeletionBlocker is null ? null :
         "Manager could not check which games share files. Check this file and refresh the USB library.\n\n"+DeletionBlocker;
 }
@@ -39,6 +41,46 @@ public static class Library
     static IEnumerable<string> AllIds(Member m)=>m.Metadata.References.Select(r=>r.Id).Prepend(m.MetaId);
     static void Need(bool value,string reason){if(!value)throw new InvalidDataException(reason);}
 
+    // The Switch exposes a package member as an NCA. A PC sees the small link
+    // on disk and has to resolve the same member before reading its manifest.
+    static IStorage OpenArchive(string root,FileStream file,string id,out long size,out FileStream? package)
+    {
+        size=file.Length;
+        package=null;
+        if(size!=512){
+            if(size<0xc00)throw new InvalidDataException($"The file is {size:N0} bytes. A full NCA header needs 3,072 bytes. Restore this file from your own backup and refresh the library.");
+            return new StreamStorage(file,true);
+        }
+        var record=new byte[512];file.ReadExactly(record);
+        Need(record.AsSpan(0,8).SequenceEqual("NXPKREF1"u8),"This file is too short to contain an NCA header.");
+        Need(BinaryPrimitives.ReadUInt32LittleEndian(record.AsSpan(8))==1 &&
+             BinaryPrimitives.ReadUInt32LittleEndian(record.AsSpan(12))==0,
+             "This Direct Play link uses a compressed package. Check its ownership in Switch Manager.");
+        Need(Packages.Hex(record.AsSpan(40,16))==id,"The Direct Play link points to a different content ID.");
+        int end=Array.IndexOf(record,(byte)0,56);
+        Need(end is >56 and <=311,"The Direct Play link has an invalid package path.");
+        string name=new UTF8Encoding(false,true).GetString(record,56,end-56);
+        Need(name.StartsWith('/') && name[1..].Split('/').All(p=>p.Length>0 && p is not "." and not ".." &&
+             !p.EndsWith('.') && !p.EndsWith(' ') && !p.Any(c=>char.IsControl(c)||"\\:*\"<>?|".Contains(c))) &&
+             (name.EndsWith(".nsp",StringComparison.OrdinalIgnoreCase)||name.EndsWith(".xci",StringComparison.OrdinalIgnoreCase)),
+             "The Direct Play link has an invalid package path.");
+        Need(!name.StartsWith("/.nexus-netplay/",StringComparison.OrdinalIgnoreCase),"This game uses a network Direct Play link. Check this library with the server online in Switch Manager.");
+        var backing=File.OpenRead(Installer.LocalPath(root,name[1..]));
+        try{
+            var offset=BinaryPrimitives.ReadInt64LittleEndian(record.AsSpan(24));
+            long length=BinaryPrimitives.ReadInt64LittleEndian(record.AsSpan(32));
+            Need(backing.Length==BinaryPrimitives.ReadInt64LittleEndian(record.AsSpan(16)) && offset>=0 &&
+                 length>=0xc00 && length<=backing.Length && offset<=backing.Length-length,"The linked game package changed or is incomplete.");
+            var entries=Packages.PackageDirectory(name,backing);
+            Need(entries.Any(e=>e.Offset==offset && e.Size==length &&
+                (e.Name.Equals(id+".nca",StringComparison.OrdinalIgnoreCase) || e.Name.Equals(id+".cnmt.nca",StringComparison.OrdinalIgnoreCase))),
+                "The source package no longer contains the linked game file at its recorded position.");
+            var storage=new StreamStorage(backing,true).Slice(offset,length,false);
+            size=length;package=backing;
+            return storage;
+        }catch{backing.Dispose();throw;}
+    }
+
 
     public static Inventory Scan(string root,KeySet keys,CancellationToken token,Action<string>? status=null,bool readControls=true)
     {
@@ -47,6 +89,7 @@ public static class Library
         List<Member> members=[];Dictionary<string,ControlInfo> controls=[];int unknown=0;
         string? blocker=null;
         var damagedPayloads=new Dictionary<string,(byte ExpectedType,string Detail)>();
+        var linkedIds=new HashSet<string>();
         string Describe(string path,string reason)=>Path.GetRelativePath(root,path)+" — "+reason;
         var compressedContent=new HashSet<string>();
         if(!System.IO.Directory.Exists(registered))return new([],0,files);
@@ -66,12 +109,14 @@ public static class Library
                 byte expectedType=0;
                 try {
                     using var input=File.OpenRead(path);
-                    using var storage=new StreamStorage(input,true);
+                    using var storage=OpenArchive(root,input,id,out long size,out var package);
+                    using var backing=package;
+                    if(package!=null){linkedIds.Add(id);files[id]=size;}
                     var nca=new Nca(keys,storage);
                     expectedType=nca.Header.ContentType switch{
                         NcaContentType.Program=>1,NcaContentType.Data=>2,NcaContentType.Control=>3,_=>0
                     };
-                    Need(nca.Header.NcaSize==input.Length,"Truncated NCA");
+                    if(nca.Header.NcaSize!=size)throw new InvalidDataException($"Truncated NCA or incorrect length. Its header declares {nca.Header.NcaSize:N0} bytes and the file contains {size:N0}.");
                     if(readControls && nca.Header.ContentType is NcaContentType.Program or NcaContentType.Data){
                         for(int i=0;i<4;i++)if(nca.Header.IsSectionEnabled(i)&&nca.Header.GetFsHeader(i).ExistsCompressionLayer()){
                             compressedContent.Add(id);break;
@@ -80,8 +125,8 @@ public static class Library
                     switch(nca.Header.ContentType){
                         case NcaContentType.Meta:
                             // Content identity must also authenticate the ownership manifest.
-                            input.Position=0;
-                            Need(Packages.Hex(SHA256.HashData(input)[..16])==id,"Metadata content ID mismatch");
+                            using(var meta=storage.AsStream(FileAccess.Read,true))
+                                Need(Packages.Hex(SHA256.HashData(meta)[..16])==id,"Metadata content ID mismatch");
                             members.Add(new(id,Packages.ReadManifest(nca,(nca.Header.TitleId>>56)==5)));break;
                         case NcaContentType.Control when readControls:
                             var control=ControlInfo.Read(nca);if(control!=null)controls[id]=control;break;
@@ -145,7 +190,7 @@ public static class Library
                 {Compression=state,Icon=artwork.Select(c=>c.Icon).FirstOrDefault(icon=>icon!=null)});
         }
         if(readControls)CompressedReplacement.IdentifyPreviousCopies(root,games,token);
-        return new(games.OrderBy(g=>g.Name,StringComparer.CurrentCultureIgnoreCase).ToList(),unknown,files){DeletionBlocker=blocker};
+        return new(games.OrderBy(g=>g.Name,StringComparer.CurrentCultureIgnoreCase).ToList(),unknown,files){DeletionBlocker=blocker,LinkedIds=linkedIds};
     }
 
     // Little-endian, versioned receipt. Paths and commands are never accepted from the drive.
@@ -233,6 +278,7 @@ public static class Library
         var protectedIds=now.Games.Where(g=>g.Id!=selected.Id).SelectMany(g=>g.Members).SelectMany(AllIds).ToHashSet();
         var all=game!.Members.SelectMany(AllIds).Distinct().Where(now.Files.ContainsKey).ToArray();
         var remove=all.Where(id=>!protectedIds.Contains(id)).ToArray();
+        Need(!remove.Any(now.LinkedIds.Contains),"This selection contains Direct Play links. Use Switch Manager to unlink the game.");
         var tx=Guid.NewGuid().ToString("N");check();System.IO.Directory.CreateDirectory(SyncPath(root,tx));
         var plan=SyncPath(root,tx+"/plan.tmp");
         try{

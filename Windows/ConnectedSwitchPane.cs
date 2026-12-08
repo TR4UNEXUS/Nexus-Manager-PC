@@ -34,7 +34,7 @@ internal sealed partial class ConnectedSwitchPane : UserControl
     readonly BrowserBatch browserBatch = new();
     ModFolders? modFolders;
     readonly Button refreshMods,deleteMod;
-    readonly Button remove,removeFolder,up,sendGame,sendPort,sendDirect,sendMods,exportLibrary;
+    readonly Button remove,removeFolder,up,sendGame,sendPort,sendDirect,networkExplorer,sendMods,exportLibrary;
     readonly FlowLayoutPanel top=new(){AutoSize=true,Dock=DockStyle.Fill};
     readonly Button connect,openMap,disconnect;
     readonly Label libraryTitle=new(){AutoSize=true,Anchor=AnchorStyles.Left,Margin=new Padding(3,6,9,3)};
@@ -117,6 +117,7 @@ internal sealed partial class ConnectedSwitchPane : UserControl
         remove=Button("Request deletion…",()=>Delete());
         removeFolder=Button("Delete app folder…",()=>Delete(true));
         sendDirect=Button("Upload games to USB…",DirectUpload);
+        networkExplorer=Button("Browse SMB / NFS…",BrowseNetworkGames);
         sendMods=Button("Send mod folder…",SendMods);
         refreshMods=Button("Refresh mods",LoadMods);
         deleteMod=Button("Delete mod…",DeleteMod);
@@ -128,7 +129,7 @@ internal sealed partial class ConnectedSwitchPane : UserControl
         saveImport=Button("Restore from computer…",()=>ManageSave(true,false));
         saveRestore=Button("Restore SD backup…",()=>ManageSave(true,true));
         saveRefresh=Button("Refresh saves",LoadSaves);
-        actions.Controls.AddRange([saveFiles,saveExport,saveImport,saveRestore,saveRefresh,rescanCleanup,deleteClean,deleteAllClean,sendGame,installFolder,cutFile,copyFile,pasteFile,uploadFiles,deleteFile,sendPort,sendDirect,sendMods,refreshMods,deleteMod,exportLibrary,remove,removeFolder]);grid.Controls.Add(actions,0,3);var status=new Panel{Dock=DockStyle.Fill};status.Controls.Add(message);status.Controls.Add(uploadBar);grid.Controls.Add(status,0,4);Controls.Add(grid);Reset();
+        actions.Controls.AddRange([saveFiles,saveExport,saveImport,saveRestore,saveRefresh,rescanCleanup,deleteClean,deleteAllClean,sendGame,installFolder,cutFile,copyFile,pasteFile,uploadFiles,deleteFile,sendPort,sendDirect,networkExplorer,sendMods,refreshMods,deleteMod,exportLibrary,remove,removeFolder]);grid.Controls.Add(actions,0,3);var status=new Panel{Dock=DockStyle.Fill};status.Controls.Add(message);status.Controls.Add(uploadBar);grid.Controls.Add(status,0,4);Controls.Add(grid);Reset();
         rows.AllowDrop=true;
         rows.DragEnter+=(_,e)=>{if(AcceptsDrops&&e.Data?.GetDataPresent(DataFormats.FileDrop)==true)e.Effect=DragDropEffects.Copy;};
         rows.DragDrop+=async (_,e)=>{if(e.Data?.GetData(DataFormats.FileDrop) is string[] paths)await DropItems(paths);};
@@ -225,6 +226,7 @@ internal sealed partial class ConnectedSwitchPane : UserControl
         remove.Visible=connected&&(view is LibraryView.Games or LibraryView.Tickets or LibraryView.Nros);
         removeFolder.Visible=view==LibraryView.Nros&&Selected is ConsoleLibraryRow{Kind:"nro",NroFolder:true};
         removeFolder.Enabled=!Busy&&connected;
+        networkExplorer.Visible=view==LibraryView.DirectPlay;networkExplorer.Enabled=!Busy && connection is PairedSwitch;
         sendDirect.Visible=view==LibraryView.DirectPlay;sendDirect.Enabled=!Busy&&connection is PairedSwitch&&catalog?.DirectUploads==true;
         remove.Text=Selected is ConsoleLibraryRow{Kind:"nro"}?"Delete NRO file…":connection is PairedSwitch && Selected is ConsoleLibraryRow{Kind:"game"}?"Delete game…":"Request deletion…";
         remove.Enabled=!Busy&&connection!=null&&Selected is ConsoleLibraryRow{CanRequest:true};

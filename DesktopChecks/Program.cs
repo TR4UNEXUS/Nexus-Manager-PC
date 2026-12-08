@@ -6,3 +6,5 @@ await BrowserBatchChecks.Run();
 CleanupChecks.Run();
 ModLabelChecks.Run();
 await UploadChecks.Run();
+
+await NetworkExplorerChecks.Run();

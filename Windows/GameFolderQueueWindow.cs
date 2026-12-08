@@ -4,7 +4,7 @@ namespace Nexus.Desktop;
 
 partial class LibraryWindow
 {
-    const string FolderRequirements = "Automatic Direct Play import works with NX3 and Switch Manager 0.2.70. NX2 supports it with Manager 0.2.54 or later.";
+    const string FolderRequirements = "Network Direct Play uses NX4 and Switch Manager 0.2.85. USB game folder import also works with NX3 and Manager 0.2.70, or NX2 and Manager 0.2.54 or later.";
     const string FolderNextStep = "Connect this USB drive to your Switch and open Nexus Manager from HOME. It will add the copied games, updates and DLC. To retry, open Install Games → Import from PC. Keep the packages in their game folders.";
 
     void UpdateInstallMode()
