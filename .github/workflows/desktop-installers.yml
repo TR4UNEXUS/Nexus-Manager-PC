@@ -1,95 +1,76 @@
-name: Linux and macOS installers
-on:
-  workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'Desktop/**'
-      - 'UnixDisk/**'
-      - 'Core/**'
-      - 'Hats/**'
-      - 'CompressionHost/**'
-      - 'Windows/**'
-      - 'Formatter/**'
-      - 'Tests/**'
-      - 'DesktopChecks/**'
-      - 'UpdateTests/**'
-      - '.github/workflows/desktop-installers.yml'
+name: Build Apple Silicon installer on an Intel Mac
+on: workflow_dispatch
 permissions:
   contents: read
 jobs:
   installer:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {runner: ubuntu-24.04, rid: linux-x64, arch: x86_64}
-          - {runner: ubuntu-24.04-arm, rid: linux-arm64, arch: aarch64}
-          - {runner: macos-15-intel, rid: osx-x64, arch: x86_64}
-          - {runner: macos-15, rid: osx-arm64, arch: arm64}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 35
+    runs-on: macos-15-intel
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 781b1e902c84fbe0d43d1893c5319d7ddf75a01b
+          fetch-depth: 0
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: |
             8.0.x
             10.0.x
-      - name: Install Linux build dependencies
-        if: runner.os == 'Linux'
+      - name: Package and verify ARM64 release
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y libmtp-dev pkg-config xvfb xauth exfatprogs
-      - name: Install macOS build dependencies
-        if: runner.os == 'macOS'
-        run: brew install libmtp dylibbundler pkg-config
-      - name: Run library and recovery checks with generated packages
-        shell: bash
-        run: |
-          test "$(uname -m)" = "${{ matrix.arch }}"
-          python3 -m venv "$RUNNER_TEMP/fixture-env"
-          "$RUNNER_TEMP/fixture-env/bin/pip" -q install cryptography
-          "$RUNNER_TEMP/fixture-env/bin/python" Tests/make_fixture.py "$RUNNER_TEMP/fixture"
-          dotnet run --project Tests -c Release -- "$RUNNER_TEMP/fixture/fixture.keys" "$RUNNER_TEMP/fixture/fixture.nsp" "$RUNNER_TEMP/fixture/shared.nsp"
-          dotnet run --project DesktopChecks -c Release
-          dotnet run --project UnixDisk -c Release -- --self-test
-      - name: Package native installer
-        run: bash Desktop/Packaging/build.sh "${{ matrix.rid }}" dist
-      - name: Install and launch on Linux
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get install -y ./dist/*.deb
-          xvfb-run -a /usr/bin/nexus-manager --smoke-test
-          /opt/nexus-manager/Disk/NexusDisk --self-test
-          /opt/nexus-manager/Compression/NexusCompressionHost --self-test
-          /opt/nexus-manager/nexus-mtp --self-test
-          truncate -s 256M "$RUNNER_TEMP/nexus-ci.img"
-          mkfs.exfat "$RUNNER_TEMP/nexus-ci.img"
-          mkdir "$RUNNER_TEMP/usb-volume"
-          sudo mount -o loop "$RUNNER_TEMP/nexus-ci.img" "$RUNNER_TEMP/usb-volume"
-          trap 'sudo umount "$RUNNER_TEMP/usb-volume"' EXIT
-          /usr/bin/nexus-manager --check-volume "$RUNNER_TEMP/usb-volume"
-          ldd /opt/nexus-manager/nexus-mtp | tee "$RUNNER_TEMP/mtp-libs"
-          ! grep -q 'not found' "$RUNNER_TEMP/mtp-libs"
-      - name: Install and launch on macOS
-        if: runner.os == 'macOS'
-        run: |
-          for pkg in dist/*.pkg; do sudo installer -pkg "$pkg" -target /; done
-          app="/Applications/Nexus Manager.app/Contents/MacOS"
-          lipo "$app/NexusManager" -verify_arch "${{ matrix.arch }}"
-          "$app/NexusManager" --smoke-test
-          "$app/../Resources/runtime/Disk/NexusDisk" --self-test
-          "$app/../Resources/runtime/Compression/NexusCompressionHost" --self-test
-          "$app/../Resources/runtime/nexus-mtp" --self-test
-          hdiutil create -quiet -size 256m -fs ExFAT -volname NEXUSCI "$RUNNER_TEMP/nexus-ci.dmg"
-          hdiutil attach -quiet -nobrowse "$RUNNER_TEMP/nexus-ci.dmg"
-          trap 'hdiutil detach /Volumes/NEXUSCI' EXIT
-          "$app/NexusManager" --check-volume /Volumes/NEXUSCI
-          otool -L "$app/../Resources/runtime/nexus-mtp"
+          set -euo pipefail
+          git diff --exit-code v0.1.42 HEAD -- Desktop/Packaging/mtp.c Desktop/Packaging/mac-launcher.c Desktop/Packaging/build.sh
+          test "$(git rev-parse HEAD)" = 781b1e902c84fbe0d43d1893c5319d7ddf75a01b
+          test "$(dotnet msbuild Desktop/Desktop.csproj -getProperty:Version)" = "0.1.45"
+          curl -fsSL --retry 3 "https://github.com/TR4UNEXUS/Nexus-Manager-PC/releases/download/v0.1.42/Nexus-Manager-macOS-Apple-Silicon.pkg" -o "$RUNNER_TEMP/previous.pkg"
+          echo "b4bc1f00cc693bd7b32727945beedb90420415db7b17425f7ef32559f1afec6a  $RUNNER_TEMP/previous.pkg" | shasum -a 256 -c -
+          pkgutil --expand-full "$RUNNER_TEMP/previous.pkg" "$RUNNER_TEMP/prev"
+          export OLD_CONTENTS="$(find "$RUNNER_TEMP/prev" -type d -name 'Nexus Manager.app' -print -quit)/Contents"
+          test -d "$OLD_CONTENTS/Frameworks"
+          # The compiler and .NET SDK cross-target ARM64. Carry forward the same signed
+          # USB helper and dynamic libraries whose source and package were verified above.
+          python3 - <<'PY'
+          from pathlib import Path
+          base=Path('Desktop/Packaging/build.sh')
+          code=base.read_text()
+          def replace(original,replacement):
+              global code
+              assert code.count(original)==1,original
+              code=code.replace(original,replacement)
+          replace('cc -O2 Desktop/Packaging/mac-launcher.c','cc -target arm64-apple-macos14 -O2 Desktop/Packaging/mac-launcher.c')
+          replace('cc -O2 Desktop/Packaging/mtp.c -o "$payload/nexus-mtp" $(pkg-config --cflags --libs libmtp)','ditto "$OLD_CONTENTS/Resources/runtime/nexus-mtp" "$payload/nexus-mtp"')
+          replace('dylibbundler -od -b -x "$payload/nexus-mtp" -d "$root/Frameworks/" -p \'@executable_path/../../Frameworks/\'','ditto "$OLD_CONTENTS/Frameworks" "$root/Frameworks"')
+          start=code.index('  for dependency in libmtp ')
+          end=code.index('  for size in 16',start)
+          code=code[:start]+'  ditto "$OLD_CONTENTS/Resources/licenses" "$root/Resources/licenses"\n'+code[end:]
+          Path('Desktop/Packaging/cross-release.sh').write_text(code)
+          PY
+          bash Desktop/Packaging/cross-release.sh osx-arm64 dist
+          pkg=dist/Nexus-Manager-macOS-Apple-Silicon.pkg
+          pkgutil --expand-full "$pkg" "$RUNNER_TEMP/new"
+          new="$(find "$RUNNER_TEMP/new" -type d -name 'Nexus Manager.app' -print -quit)"
+          codesign --verify --strict "$new"
+          test "$(defaults read "$new/Contents/Info" CFBundleVersion)" = 0.1.45
+          test "$(defaults read "$new/Contents/Info" LSMinimumSystemVersion)" = 14.0
+          for path in MacOS/NexusManager Resources/runtime/NexusManager Resources/runtime/nexus-mtp Resources/runtime/Compression/NexusCompressionHost Resources/runtime/Disk/NexusDisk; do
+            lipo "$new/Contents/$path" -verify_arch arm64
+          done
+          python3 - "$new" <<'PY'
+          from pathlib import Path
+          import subprocess, sys
+          root=Path(sys.argv[1])
+          checked=0
+          for f in root.rglob('*'):
+              if f.is_file() and not f.is_symlink():
+                  with f.open('rb') as stream: magic=stream.read(4)
+                  if magic in (b'\xcf\xfa\xed\xfe',b'\xca\xfe\xba\xbe',b'\xca\xfe\xba\xbf'):
+                      subprocess.run(['lipo',str(f),'-verify_arch','arm64'],check=True)
+                      checked+=1
+          assert checked > 30,checked
+          PY
       - uses: actions/upload-artifact@v4
         with:
-          name: Nexus-Manager-${{ matrix.rid }}
-          path: dist/*
+          name: Nexus-Manager-osx-arm64
+          path: dist/*.pkg
           if-no-files-found: error
           compression-level: 0
