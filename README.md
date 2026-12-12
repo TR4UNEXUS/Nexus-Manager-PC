@@ -25,6 +25,11 @@ Open the installer, then start **Nexus Manager for PC** from the Windows Start m
 
 The original PC install and sync workflow requires **Nexus HATS NX1** and **Switch Nexus Manager 0.2.33** or later. Use Switch Manager **0.2.40 or later** for compressed game replacements. For the game-folder workflow below, use **Nexus HATS NX2**, **Nexus Manager for PC 0.1.19** and **Switch Manager 0.2.54** or later.
 
+## Changes in 0.1.46
+
+- In the paired SMB and NFS explorer, select an NSZ or XCZ to create a playable NSP or XCI in the same NAS folder. The original stays in place. This needs Switch Manager 0.2.88 and write access to the share.
+- File listings now label NSP, XCI, NSZ and XCZ packages. After conversion, scan the folder to link the game and its matching updates and DLC to HOME.
+
 ## Changes in 0.1.45
 
 Browse SMB and NFS shares from a paired Switch. Select a game folder to link its base game, updates and DLC to HOME. With Nexus HATS NX4, you can keep the link on microSD and play from your server without a USB drive.

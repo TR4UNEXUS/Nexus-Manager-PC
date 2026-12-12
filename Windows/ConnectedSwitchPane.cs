@@ -396,7 +396,7 @@ internal sealed partial class ConnectedSwitchPane : UserControl
             rows.Items.Clear();rows.SmallImageList=null;browsing=true;rows.MultiSelect=true;
             rows.Columns[0].Text="Name";rows.Columns[2].Text="Storage";rows.Columns[3].Width=100;rows.Columns[4].Text="";
             foreach(var f in entries.OrderByDescending(e=>e.Folder).ThenBy(e=>e.Name,StringComparer.CurrentCultureIgnoreCase))
-                rows.Items.Add(new ListViewItem([f.Name,f.Folder?"Folder":f.Name.EndsWith(".nro",StringComparison.OrdinalIgnoreCase)?"NRO":"File",sd?"SD":"USB",f.Folder?"":Bytes(f.Size),""]){Tag=f});
+                rows.Items.Add(new ListViewItem([f.Name,f.Folder?"Folder":ExplorerItem.FileType(f.Name),sd?"SD":"USB",f.Folder?"":Bytes(f.Size),""]){Tag=f});
             message.Text=(sd?"SD:/":"USB:/")+string.Join("/",path)+(browserBatch.Clipboard is {} clip ? "   ·   Clipboard: "+clip.Label : "   ·   Ctrl-click or Shift-click to select multiple items");
         }finally{rows.EndUpdate();Ready();}
     }

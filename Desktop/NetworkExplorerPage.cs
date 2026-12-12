@@ -17,8 +17,8 @@ internal sealed partial class MainWindow
           try{
             var caps=await paired.NetworkCapabilities(session.Token);
             await NetworkExplorer.Run(paired.NetworkRequest,explorer.Choose,
-                text=>explorer.Report("Link to HOME",text,true),explorer.SetStatus,
-                text=>explorer.Report("Network Direct Play",text,false),title=>{added=true;var result=title+" - Ready on HOME";if(!directResults.Contains(result))directResults.Add(result);},session.Token,caps.Full,caps.SdLinks);
+                text=>explorer.Report("Network Direct Play",text,true),explorer.SetStatus,
+                text=>explorer.Report("Network Direct Play",text,false),title=>{added=true;var result=title+" - Ready on HOME";if(!directResults.Contains(result))directResults.Add(result);},session.Token,caps.Full,caps.SdLinks,caps.ConvertOnNas);
           }catch(OperationCanceledException) when(session.IsCancellationRequested){
           }catch(Exception e){failure=e;}
           finally{if(explorer.IsVisible)explorer.Close();}
@@ -98,7 +98,7 @@ internal sealed partial class MainWindow
             grid.Children.Add(new ScrollViewer{Content=new TextBlock{Text=text,TextWrapping=TextWrapping.Wrap}});
             var buttons=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Right};
             if(confirmation){var back=new Button{Content="Cancel",IsCancel=true};back.Click+=(_,_)=>window.Close(false);buttons.Children.Add(back);}
-            var ok=new Button{Content=confirmation?"Link to HOME":"Close",IsDefault=true};ok.Click+=(_,_)=>window.Close(true);
+            var ok=new Button{Content=confirmation?"Continue":"Close",IsDefault=true};ok.Click+=(_,_)=>window.Close(true);
             buttons.Children.Add(ok);Grid.SetRow(buttons,1);grid.Children.Add(buttons);window.Content=grid;
             return await window.ShowDialog<bool>(this);
         }

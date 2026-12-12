@@ -54,6 +54,32 @@ internal static class NetworkExplorerChecks
                 return steps.Count==0?Task.FromResult<int?>(null):Pick(title,hint,items);
             },q=>Task.FromResult(q.Contains("microSD")),_=>{},_=>Task.CompletedTask,_=>{},default,true,true);
         if(!sdLinked || steps.Count!=0)throw new Exception("Missing explicit SD link");
-        Console.WriteLine("Network explorer selection, matching parts, receipts, partial failure and cancellation passed.");
+        foreach(string format in new[]{"nsz","xcz"}){
+            string input="Mod @ 1."+format;
+            string output=Path.ChangeExtension(input,format=="nsz"?"nsp":"xci");
+            foreach(var scenario in new[]{"old","cancel","convert","read-only"}){
+                int conversions=0,listings=0;
+                var messages=new List<string>();
+                steps=new Queue<string>(["Home server",input]);
+                await NetworkExplorer.Run((op,id,arg,ct)=>{
+                    if(op=="NASROOTS")return Task.FromResult("P\t"+profile+"\tSMB\tHome server\n");
+                    if(op=="NASDIR2"){listings++;return Task.FromResult("F\t"+input+"\t120\n");}
+                    if(op!="NASCONVERT" || arg!=profile+"/"+input)throw new Exception("Wrong conversion request");
+                    conversions++;
+                    if(scenario=="read-only")throw new IOException("This share needs write permission.");
+                    return Task.FromResult("");
+                },(title,hint,items)=>steps.Count==0?Task.FromResult<int?>(null):Pick(title,hint,items),
+                    q=>Task.FromResult(q.Contains(output) && scenario!="cancel"),_=>{},
+                    s=>{messages.Add(s);return Task.CompletedTask;},_=>throw new Exception("Unexpected HOME link"),
+                    default,true,true,scenario!="old");
+                int expected=scenario is "convert" or "read-only"?1:0;
+                if(conversions!=expected || listings!=(scenario=="convert"?2:1) ||
+                   (scenario=="old" && !messages.Any(s=>s.Contains("Update Switch Manager"))) ||
+                   (scenario=="read-only" && !messages.Any(s=>s.Contains("write permission"))) ||
+                   (scenario=="convert" && !messages.Any(s=>s.Contains(output))))
+                    throw new Exception("NAS conversion scenario failed: "+scenario+" "+format);
+            }
+        }
+        Console.WriteLine("Network explorer links, NAS conversion, write errors, old partners and cancellation passed.");
     }
 }

@@ -5,13 +5,13 @@ namespace Nexus.Desktop;
 
 internal sealed partial class PairedSwitch
 {
-    internal async Task<(bool Full,bool SdLinks)> NetworkCapabilities(CancellationToken cancel)
+    internal async Task<(bool Full,bool SdLinks,bool ConvertOnNas)> NetworkCapabilities(CancellationToken cancel)
     {
         try {
             var result=await Call("NASCAPS","-",0,"",(tls,ct)=>Line(tls,ct),cancel);
-            var flags=result.Split(' ');return (flags.Contains("NASDIR2"),flags.Contains("SDNET1"));
+            var flags=result.Split(' ');return (flags.Contains("NASDIR2"),flags.Contains("SDNET1"),flags.Contains("NASCONVERT"));
         } catch(EndOfStreamException) when(!cancel.IsCancellationRequested) {
-            return (false,false); // Older paired servers close an unknown request.
+            return (false,false,false); // Older paired servers close an unknown request.
         }
     }
 
@@ -30,7 +30,7 @@ internal sealed partial class PairedSwitch
         if(accepted is not ("ACCEPTED" or "CHECK"))
             throw new IOException("The Switch declined the network request. Open Manager and reconnect.");
         using var wait=CancellationTokenSource.CreateLinkedTokenSource(cancel);
-        wait.CancelAfter(TimeSpan.FromHours(1));
+        if(op!="NASCONVERT")wait.CancelAfter(TimeSpan.FromHours(1));
         int missed=0;
         while(true){
             await Task.Delay(500,wait.Token);
@@ -60,8 +60,11 @@ internal sealed record ExplorerItem(string Label,string Key="",string Detail="",
     internal string Format => Key=="F" ? Path.GetExtension(Label).ToLowerInvariant() : "";
     internal bool Ready => Format is ".nsp" or ".xci";
     internal bool Compressed => Format is ".nsz" or ".xcz";
-    internal string Description => Ready ? "Direct Play" : Format==".nsz" ? "Convert to NSP" :
-        Format==".xcz" ? "Convert to XCI" : Detail;
+    internal static string FileType(string name) => Path.GetExtension(name).ToLowerInvariant() switch {
+        ".nsp"=>"NSP", ".xci"=>"XCI", ".nsz"=>"NSZ", ".xcz"=>"XCZ", ".nro"=>"NRO", _=>"File"
+    };
+    internal string Description => Ready ? FileType(Label)+" · Direct Play" : Format==".nsz" ? "NSZ · Convert to NSP" :
+        Format==".xcz" ? "XCZ · Convert to XCI" : Detail;
     internal string Size => Bytes is long n ? (n<1024 ? $"{n:N0} B" : n<1048576 ? $"{n/1024d:N1} KiB" :
         n<1073741824 ? $"{n/1048576d:N1} MiB" : $"{n/1073741824d:N2} GiB") : "";
     internal bool Command => Key is "UP" or "SCAN" or "REFRESH";
@@ -75,7 +78,7 @@ internal static class NetworkExplorer
     internal delegate Task<int?> Pick(string title,string hint,IReadOnlyList<ExplorerItem> rows);
     internal delegate Task<string> Request(string op,string nonce,string argument,CancellationToken cancel);
     internal static async Task Run(Request request,Pick pick,Func<string,Task<bool>> confirm,
-        Action<string> status,Func<string,Task> notice,Action<string> linked,CancellationToken cancel,bool fullListing=false,bool sdLinks=false)
+        Action<string> status,Func<string,Task> notice,Action<string> linked,CancellationToken cancel,bool fullListing=false,bool sdLinks=false,bool convertOnNas=false)
     {
         async Task<string[][]> Read(string op,string id,string arg){
             var body=await request(op,id,arg,cancel);
@@ -123,7 +126,17 @@ internal static class NetworkExplorer
                 if(choice>2){
                     var file=rows[choice.Value];
                     if(!file.Ready){
-                        await notice(file.Compressed?file.Description+" before linking this game.":"This file is not a Direct Play game package.");
+                        if(file.Compressed && convertOnNas){
+                            string output=Path.ChangeExtension(file.Label,file.Format==".nsz"?".nsp":".xci");
+                            if(await confirm($"Convert {file.Label} on the NAS? The Switch reads the original and writes {output} beside it. The share needs write access and space for the expanded file.")){
+                                status("Converting on NAS · "+file.Label);
+                                try {
+                                    await Read("NASCONVERT",PairedSwitch.RandomKey(16),profile.Key+path.TrimEnd('/')+"/"+file.Label);
+                                    lastPath=null;
+                                    await notice(output+" is ready on the NAS. Scan this folder to link the game to HOME.");
+                                } catch(IOException e){await notice(e.Message);}
+                            }
+                        }else await notice(file.Compressed?"Update Switch Manager to convert this file on the NAS, or select a prepared NSP or XCI.":"This file is not a Direct Play game package.");
                         continue;
                     }
                     // Review the folder so the selected base can include its update and DLC.

@@ -13,11 +13,11 @@ internal sealed partial class ConnectedSwitchPane
           try {
             var caps=await paired.NetworkCapabilities(session.Token);
             await NetworkExplorer.Run(paired.NetworkRequest,explorer.Choose,
-                question=>Task.FromResult(MessageBox.Show(explorer,question,"Link to HOME",
+                question=>Task.FromResult(MessageBox.Show(explorer,question,"Network Direct Play",
                     MessageBoxButtons.OKCancel,MessageBoxIcon.Question)==DialogResult.OK),
                 text=>explorer.SetStatus(text),text=>{ShowNetworkReport(text,explorer);return Task.CompletedTask;},
                 title=>{added=true;directResults.RemoveAll(row=>row.Name==title);directResults.Add((title,"Ready on HOME"));},
-                session.Token,caps.Full,caps.SdLinks);
+                session.Token,caps.Full,caps.SdLinks,caps.ConvertOnNas);
           } catch(OperationCanceledException) when(session.IsCancellationRequested) {
           } catch(Exception e) { failure=e; }
           finally { if(!explorer.IsDisposed)explorer.Close(); }

@@ -223,7 +223,7 @@ internal sealed partial class MainWindow
                 listing=await pairedClient.BrowseStorage(sd?"SD":"USB",directory,Token);
             else if(sd||link==null){status.Text="Pair over Wi-Fi with Switch Manager 0.2.65 or later to open this browser.";return;}
             var children=listing?.Items??await Connection.Browse(directory.ToArray());
-            remote.ItemTemplate=new FuncDataTemplate<RemoteFile>((f,_)=>new TextBlock{Text=f==null?"":f.Folder?f.Name+"/":$"{f.Name}    {Size(f.Size)}"});
+            remote.ItemTemplate=new FuncDataTemplate<RemoteFile>((f,_)=>new TextBlock{Text=f==null?"":f.Folder?f.Name+"/":$"{f.Name}    {ExplorerItem.FileType(f.Name)}    {Size(f.Size)}"});
             remote.ItemsSource=children.OrderByDescending(x=>x.Folder).ThenBy(x=>x.Name,StringComparer.CurrentCultureIgnoreCase).ToList();
             status.Text=(sd?"SD:/":"USB:/")+string.Join("/",directory)+(browserBatch.Clipboard is {} clip?"   Â·   Clipboard: "+clip.Label : OperatingSystem.IsMacOS()?"   Â·   Command-click or Shift-click to select multiple items":"   Â·   Ctrl-click or Shift-click to select multiple items");browserActions?.Invoke();return;
         }
