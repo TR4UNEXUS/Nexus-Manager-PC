@@ -80,6 +80,10 @@ internal sealed class TitleJob
     /// <summary>It's come up: a game compressed on its own, with its original update installed beside it, doesn't open.</summary>
     public const string UpdatesWontWork = "An official update installed over a compressed game stops it starting. To add a newer one, give it to this app along with the compressed game, and they come out as one title.";
 
+    /// <summary>Said before a job that makes a game one with its update: the game keeps only the parts of the original game that update reads,
+    /// and a later update can read others, as Orange Season 1.0.5 did over its 1.0.4 copy. The Switch says it in the job's question.</summary>
+    public const string LaterUpdateMayNeedOriginal = "A later update may need the original game: keep its file.";
+
     public required TitleItem Main { get; init; }
     public TitleItem? Update { get; init; }
     public required List<ContentPair> Contents { get; init; }
@@ -148,6 +152,9 @@ internal sealed class TitleJob
 /// <summary>Opens the input files and works out which titles they hold and which update goes with which base game.</summary>
 internal sealed class TitleSet : IDisposable
 {
+    /// <summary>How an update that needs parts of the original game a compressed copy doesn't have ends what it says (FitUpdate).</summary>
+    public const string GiveOriginal = "Give the original game along with it, and they're compressed together";
+
     /// <summary>Whether this tool made each title, worked out once from its headers.</summary>
     private readonly Dictionary<TitleItem, bool> _madeHere = [];
 
@@ -181,7 +188,7 @@ internal sealed class TitleSet : IDisposable
     }
 
     /// <summary>The name of each title that's this tool's copy, from its own control data, worked out once: null for anything else.</summary>
-    private readonly Dictionary<TitleItem, string?> _copyNames = [];
+    private readonly Dictionary<TitleItem, (string? name, string? shown)> _copyNames = [];
 
     /// <summary>What the file of this tool's copy of a game is called by these parts of a name (<see cref="FileNames.ForGame"/>), from what's in
     /// the file itself: its name, title ID and version, and the DLC it holds. A copy is one made here, or one holding this tool's mark for the
@@ -192,10 +199,11 @@ internal sealed class TitleSet : IDisposable
         var copy = job.Main;
         if (!job.IsBaseGame)
             return null;
-        string? name;
+        (string? name, string? shown) named;
         bool known;
         lock (_copyNames)
-            known = _copyNames.TryGetValue(copy, out name);
+            known = _copyNames.TryGetValue(copy, out named);
+        var (name, shown) = named;
         if (!known)
         {
             if (IsMadeHere(copy) || MarkOf(copy) is { } mark && (mark.TitleId == 0 || mark.TitleId == copy.Meta.TitleId))
@@ -204,7 +212,7 @@ internal sealed class TitleSet : IDisposable
                 {
                     var control = copy.Meta.Records.FirstOrDefault(r => r.Type == Cnmt.ContentTypeControl);
                     if (control is not null)
-                        name = ReadControl([new ContentPair(control.Type, control.IdOffset, OpenContent(copy, control), null)]).name;
+                        (name, _, shown) = ReadControl([new ContentPair(control.Type, control.IdOffset, OpenContent(copy, control), null)]);
                 }
                 catch (Exception e) when (e is ToolException or IOException or CryptographicException)
                 {
@@ -212,13 +220,13 @@ internal sealed class TitleSet : IDisposable
                 }
             }
             lock (_copyNames)
-                _copyNames[copy] = name;
+                _copyNames[copy] = (name, shown);
         }
         if (name is null)
             return null;
         int dlc = _items.Count(i => i.Archive == copy.Archive && i.Meta.Type == Cnmt.MetaAddOnContent && i.Meta.LinkedId == copy.Meta.TitleId);
         // Only a copy made compressing has a mark, so it was named with [LZ4] whatever compressing is set to now.
-        return FileNames.ForGame(name, copy.Meta.TitleId, copy.Meta.Version, dlc, true, parts);
+        return FileNames.ForGame(name, copy.Meta.TitleId, copy.Meta.Version, dlc, true, parts, shown);
     }
 
     /// <summary>A game this small with nothing else to it isn't a game, but something like a forwarder.</summary>
@@ -230,6 +238,10 @@ internal sealed class TitleSet : IDisposable
     private readonly List<TitleItem> _items = [];
 
     public List<TitleJob> Jobs { get; } = [];
+
+    /// <summary>Each game's files that were read, whichever copy its jobs use.</summary>
+    public ILookup<ulong, string> FilesOf() =>
+        _items.ToLookup(i => i.Meta.Type == Cnmt.MetaApplication ? i.Meta.TitleId : i.Meta.LinkedId, i => i.Archive.FilePath);
     public List<InputIssue> Problems { get; } = [];
     public List<string> Notes { get; } = [];
 
@@ -724,7 +736,7 @@ internal sealed class TitleSet : IDisposable
             // map of what that update kept, its file says; with one, only the original game can make up for it.
             string give = main.Meta.Version > 0 && !mapped
                 ? $"It has update v{main.Meta.Version} in it already. Give that update's file along with them, or the original game"
-                : "Give the original game along with it, and they're compressed together";
+                : GiveOriginal;
             why = $"'{updateName}' (v{update.Meta.Version}) needs parts of the original game that the compressed game in '{copyName}' doesn't have. {give}";
         }
         catch (Exception e) when (e is ToolException or IOException or UnauthorizedAccessException or CryptographicException)

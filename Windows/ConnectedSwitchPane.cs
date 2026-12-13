@@ -11,6 +11,7 @@ internal sealed partial class ConnectedSwitchPane : UserControl
     readonly ProgressBar uploadBar=new(){Dock=DockStyle.Bottom,Height=8,Maximum=1000,Visible=false,AccessibleName="Overall Wi-Fi upload progress"};
     readonly ListView rows=new NexusTable{Dock=DockStyle.Fill,View=View.Details,ShowItemToolTips=true,FullRowSelect=true,MultiSelect=false,HideSelection=false};
     readonly FlowLayoutPanel actions=new(){Dock=DockStyle.Fill,AutoSize=true,WrapContents=true};
+    readonly CheckBox directCompression = new() { Text = DirectPlayCompression.Label, AutoSize = true };
     enum LibraryView { Games, Nros, DirectPlay, Mods, Tickets, Browser, SdBrowser, Cleanup, Saves }
     readonly Button saveFiles,saveExport,saveImport,saveRestore,saveRefresh;
     List<GameSave>? gameSaves;
@@ -129,7 +130,7 @@ internal sealed partial class ConnectedSwitchPane : UserControl
         saveImport=Button("Restore from computer…",()=>ManageSave(true,false));
         saveRestore=Button("Restore SD backup…",()=>ManageSave(true,true));
         saveRefresh=Button("Refresh saves",LoadSaves);
-        actions.Controls.AddRange([saveFiles,saveExport,saveImport,saveRestore,saveRefresh,rescanCleanup,deleteClean,deleteAllClean,sendGame,installFolder,cutFile,copyFile,pasteFile,uploadFiles,deleteFile,sendPort,sendDirect,networkExplorer,sendMods,refreshMods,deleteMod,exportLibrary,remove,removeFolder]);grid.Controls.Add(actions,0,3);var status=new Panel{Dock=DockStyle.Fill};status.Controls.Add(message);status.Controls.Add(uploadBar);grid.Controls.Add(status,0,4);Controls.Add(grid);Reset();
+        actions.Controls.AddRange([saveFiles,saveExport,saveImport,saveRestore,saveRefresh,rescanCleanup,deleteClean,deleteAllClean,sendGame,installFolder,cutFile,copyFile,pasteFile,uploadFiles,deleteFile,sendPort,sendDirect,directCompression,networkExplorer,sendMods,refreshMods,deleteMod,exportLibrary,remove,removeFolder]);grid.Controls.Add(actions,0,3);var status=new Panel{Dock=DockStyle.Fill};status.Controls.Add(message);status.Controls.Add(uploadBar);grid.Controls.Add(status,0,4);Controls.Add(grid);Reset();
         rows.AllowDrop=true;
         rows.DragEnter+=(_,e)=>{if(AcceptsDrops&&e.Data?.GetDataPresent(DataFormats.FileDrop)==true)e.Effect=DragDropEffects.Copy;};
         rows.DragDrop+=async (_,e)=>{if(e.Data?.GetData(DataFormats.FileDrop) is string[] paths)await DropItems(paths);};
@@ -226,6 +227,7 @@ internal sealed partial class ConnectedSwitchPane : UserControl
         remove.Visible=connected&&(view is LibraryView.Games or LibraryView.Tickets or LibraryView.Nros);
         removeFolder.Visible=view==LibraryView.Nros&&Selected is ConsoleLibraryRow{Kind:"nro",NroFolder:true};
         removeFolder.Enabled=!Busy&&connected;
+        directCompression.Visible=view==LibraryView.DirectPlay;directCompression.Enabled=!Busy && catalog?.DirectUploads==true;
         networkExplorer.Visible=view==LibraryView.DirectPlay;networkExplorer.Enabled=!Busy && connection is PairedSwitch;
         sendDirect.Visible=view==LibraryView.DirectPlay;sendDirect.Enabled=!Busy&&connection is PairedSwitch&&catalog?.DirectUploads==true;
         remove.Text=Selected is ConsoleLibraryRow{Kind:"nro"}?"Delete NRO file…":connection is PairedSwitch && Selected is ConsoleLibraryRow{Kind:"game"}?"Delete game…":"Request deletion…";

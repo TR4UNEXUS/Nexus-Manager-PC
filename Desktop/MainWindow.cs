@@ -228,19 +228,35 @@ internal sealed partial class MainWindow : Window
         foreach(var f in normalFiles.Where(f=>queue.Installed.Contains(f.Path)).ToArray())normalFiles.Remove(f);
         var report=queue.Report(null);StoreReport(report);await RefreshLibrary();status.Text=report;
     }
-    async Task Direct()
+    Task Direct() => DirectTo(null);
+    async Task DirectTo(string? exportRoot)
     {
-        var v=Target;var k=RememberedKeys.Current.Open(KeyFile);var files=directFiles.Select(f=>f.Path).ToArray();
+        var v=exportRoot==null?Target:null;
+        string keyFile=KeyFile;
+        var k=RememberedKeys.Current.Open(keyFile);var files=directFiles.Select(f=>f.Path).ToArray();
         if(files.Length==0)return;
+        bool compress=exportRoot!=null||compressDirect.IsChecked==true;
+        if(compress && !await Confirm(DirectPlayCompression.Label,DirectPlayCompression.Help,"Continue"))return;
         var meter=ActivityMeter();var failures=new List<string>();
-        var result=await Task.Run(()=>{
+        var stage=new Progress<string>(s=>status.Text=s);
+        var result=await Task.Run(async ()=>{
             GameFolderPackage Inspect(string path)=>GameFolderMetadata.Read(path,k,Token);
             List<GameFolderPackage> picked=[];
             foreach(var p in files)try{picked.Add(Inspect(p));}catch(Exception e)when(PackageInstallQueue.CanReport(e)){failures.Add(Path.GetFileName(p)+" — "+e.Message);}
-            return new GameFolderWriter(v.Root,Inspect,Token,v.Check,(p,s,t)=>GameFolderPreparation.Open(p,s,k,t)).Copy(picked,meter);
+            var result=new GameFolderCopyResult();
+            if(exportRoot!=null) {
+                await DirectPlayCompression.CopyFamilies(picked,k,keyFile,stage,Token,result,
+                    game=>DirectPlayCompression.Export(exportRoot,game,stage,Token));
+            } else {
+                var writer=new GameFolderWriter(v!.Root,Inspect,Token,v.Check,(p,s,t)=>GameFolderPreparation.Open(p,s,k,t),singleCompressedCopy:compress);
+                if(!compress)return writer.Copy(picked,meter);
+                await DirectPlayCompression.CopyFamilies(picked,k,keyFile,stage,Token,result,
+                    game=>Task.FromResult(writer.Copy([game],meter)));
+            }
+            return result;
         });
         foreach(var f in directFiles.Where(f=>result.Copied.Contains(f.Path)||result.Reused.Contains(f.Path)).ToArray())directFiles.Remove(f);
-        await RefreshLibrary();failures.AddRange(result.Failures.Select(f=>Path.GetFileName(f.Path)+" — "+f.Reason));
+        if(exportRoot==null)await RefreshLibrary();failures.AddRange(result.Failures.Select(f=>Path.GetFileName(f.Path)+" — "+f.Reason));
         status.Text=$"{result.Copied.Count} copied · {result.Reused.Count} reused. "+string.Join("\n",failures.Concat(result.CleanupNotes));
     }
 }

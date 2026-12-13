@@ -88,11 +88,24 @@ internal sealed record TitleRow(string Key, string Name, string Detail, long Inp
     /// <summary>Someone ticked or unticked it themselves, and from then on that's what counts.</summary>
     public bool ChosenByHand { get; init; }
 
+    /// <summary>The list's ticks are the person's, and this one's is held: nothing ticks or unticks it by itself, and ticked, it's done whatever it
+    /// saves. Kept apart from <see cref="ChosenByHand"/>, which a game its developer compressed still needs. Worth it only hands it back.</summary>
+    public bool Yours { get; init; }
+
+    /// <summary>Ticked as the person's while it was to do, then found not worth it: it stays in To do, where Compress does it.</summary>
+    public bool HeldToDo { get; init; }
+
+    /// <summary>It lost its tick as it couldn't be used: if that was the keys or its ticket, new keys give it back.</summary>
+    public bool LostTick { get; init; }
+
+    /// <summary>Listed as this tool's copy found in the NSP folder, the files on the list that copy was found for, which go with it.</summary>
+    public string[] Originals { get; init; } = [];
+
     /// <summary>Why the minimum saving would leave this title out, if it would.</summary>
     public string? BelowMinimum { get; init; }
 
     /// <summary>A first look can't vouch for it, and only reading all of it can say: a thorough analysis does that, writing nothing, and ticks
-    /// it if it's worth it. It isn't ticked until then, as that read can take a long time and usually finds too little. Compressing only does
+    /// it if it's worth it, unless the list's ticks are the person's. It isn't ticked until then, as that read can take a long time and usually finds too little. Compressing only does
     /// what's ticked. See <see cref="SavingRule.NotSure"/>.</summary>
     public bool NotSure { get; init; }
 
@@ -114,8 +127,9 @@ internal sealed record TitleRow(string Key, string Name, string Detail, long Inp
 
     public bool NeedsEstimate => Estimate is null && !IsDone(BatchMode.Convert);
 
-    /// <summary>What Analyze works out: what's ticked, and a game its developer compressed that's unticked only for that, so it has a figure too.</summary>
-    public bool ToAnalyze => (Selected || (ByMakers && !ChosenByHand)) && NeedsEstimate;
+    /// <summary>What Analyze works out: what's ticked, and so it has a figure too, a game its developer compressed that's unticked only for that,
+    /// and one the app left unticked on a list whose ticks are the person's, such as one that came onto it later.</summary>
+    public bool ToAnalyze => (Selected || (!ChosenByHand && (ByMakers || Yours))) && NeedsEstimate;
 
     /// <summary>What kind of title this is, and why it was left out if it was, or that it's measured first, or what making a compressed game
     /// again comes to. What it saves has a column of its own.</summary>
@@ -138,7 +152,7 @@ internal sealed record TitleRow(string Key, string Name, string Detail, long Inp
     public const string NotSureShort = "not sure yet, may save more: Thorough analysis reads it in full";
 
     /// <summary>The same where there's room to say it all.</summary>
-    public const string NotSureLong = "A first look can't tell what this game saves, and it may save more than it seems, so it isn't ticked. Thorough analysis, in the options, reads it in full after the first looks, writing nothing, and ticks it if it saves at least the minimum. Ticked by hand, it's compressed whatever it saves.";
+    public const string NotSureLong = "A first look can't tell what this game saves, and it may save more than it seems, so it isn't ticked. Thorough analysis, in the options, reads it in full after the first looks, writing nothing, and ticks it if it saves at least the minimum, until you tick or untick a game yourself. Ticked by hand, it's compressed whatever it saves.";
 }
 
 internal sealed record LogLine(UiLevel Level, string Text);
@@ -226,6 +240,13 @@ internal sealed record SessionSnapshot(
     /// <summary>A job's own view is up, from when it starts until the list is gone back to: the rows are only its games.</summary>
     public bool ShowingJob => Job is not null;
 
+    /// <summary>A game on the list has been ticked or unticked by hand, so nothing ticks or unticks one by itself until Worth it only.</summary>
+    public bool TicksYours { get; init; }
+
+    /// <summary>Worth it only would change something: on a list whose ticks are the person's it always does, handing ticking back. Never with
+    /// compression off, where there's no Worth it only.</summary>
+    public bool WorthItChanges { get; init; }
+
     public int CountOf(GamesShown view) => view switch { GamesShown.Done => DoneCount, GamesShown.Everything => EverythingCount, _ => ToDoCount };
 
     /// <summary>How many of the rows shown Done's summary counts as compressed, in every version: a copy that says what compressing it freed
@@ -304,6 +325,20 @@ internal sealed class Session : IUiSink, IDisposable
     private string? _updateNote;
     private bool _updating;
     private SendWatch? _sendWatch;
+    /// <summary>A game on the list has been ticked or unticked by hand (TakeTicksLocked).</summary>
+    private bool _ticksYours;
+    /// <summary>The note that ticks have become the person's has been due since the program opened.</summary>
+    private bool _ticksNoted;
+    /// <summary>The person's ticks of games off the list for now, as when the keys stop working or a file is held, for when they come back.</summary>
+    private Dictionary<string, TitleRow> _heldTicks = [];
+
+    /// <summary>What's said the first time ticking a game by hand stops another being ticked by itself, with <see cref="WorthItOnly"/> drawn as
+    /// the control it names.</summary>
+    public const string TicksNote = "Nothing else gets ticked by itself now. Worth it only turns that back on.";
+    public const string WorthItOnly = "Worth it only";
+    /// <summary>What pressing Worth it only, or what ticks them all or none, says while a thorough analysis measures behind the list, as ticks
+    /// wait for it: the same in every PC version.</summary>
+    public const string StopMeasuringFirst = "Stop measuring first";
 
     public Settings Settings { get; } = Settings.Load();
 
@@ -413,7 +448,12 @@ internal sealed class Session : IUiSink, IDisposable
             var issues = _jobShown ? [] : _issues.Concat(_expansionIssues).Where(i => view == GamesShown.Everything || (view == GamesShown.ToDo && (showUnusable || !i.FoundInFolder))).ToArray();
             return new SessionSnapshot(_activity, shown.ToArray(), issues, _notes.Concat(_titleNotes).ToArray(), _log.ToArray(),
                 _progress, _keyProblem, _currentTitle, _currentIndex, _currentCount, _summary, _summaryLevel, _lastOutput, _updateNote, _sendWatch?.Snapshot(),
-                view, _rows.Count - done, done, _rows.Count, ViewsOfferedLocked(), _jobShown ? JobLocked() : null);
+                view, _rows.Count - done, done, _rows.Count, ViewsOfferedLocked(), _jobShown ? JobLocked() : null)
+            {
+                TicksYours = _ticksYours,
+                WorthItChanges = CompressingLocked() && (_ticksYours || (_activity == SessionActivity.Idle && TryReadOptions() is { } options
+                    && shown.Any(r => Judged(AsFoundLocked(r), options).Selected != r.Selected))),
+            };
         }
     }
 
@@ -454,8 +494,11 @@ internal sealed class Session : IUiSink, IDisposable
     private bool AlreadyDoneLocked(TitleRow row) =>
         row.IsDone(BatchMode.Convert) || (!PickedOnItsOwnLocked(row) && (CompressingLocked() ? row.IsCompressed || SettledLocked(row) : NothingToGainRepacked(row)));
 
-    /// <summary>Not worth compressing, and that's known: its figure says so, rather than a first look that can't vouch for it.</summary>
-    private static bool SettledLocked(TitleRow row) => row.State == RowState.Ready && row.Estimate is not null && row.BelowMinimum is not null && !row.NotSure;
+    /// <summary>Not worth compressing, and that's known: its figure says so, rather than a first look that can't vouch for it. Not one ticked as
+    /// the person's when that was found (TitleRow.HeldToDo).</summary>
+    private static bool SettledLocked(TitleRow row) => Settles(row) && !row.HeldToDo;
+
+    private static bool Settles(TitleRow row) => row.State == RowState.Ready && row.Estimate is not null && row.BelowMinimum is not null && !row.NotSure;
 
     private bool PickedOnItsOwnLocked(TitleRow row) => row.Files.Any(f => _picked.Contains(Path.GetFullPath(f)));
 
@@ -473,8 +516,11 @@ internal sealed class Session : IUiSink, IDisposable
         int failed = rows.Count(r => r.State == RowState.Failed);
         int leftOut = running ? 0 : rows.Count(r => r.State == RowState.Ready && r.LeftOut is not null);
         bool stopped = !running && _summaryLevel == UiLevel.Warning;
+        // A game made one with its update keeps only the parts of the original game that update reads, and a later update can read others:
+        // said once, from the job's start, however many such games it has, as the Switch says it in the job's question.
+        string[] first = _jobKind == SessionActivity.Compressing && rows.Any(r => r.HasUpdate) ? [TitleJob.LaterUpdateMayNeedOriginal] : [];
         return new JobSnapshot(_jobKind, _jobRepacking, running, stopped, _jobKeys.Count, done, failed, leftOut, _jobBefore, _jobAfter, overall, secondsLeft, saved,
-            _jobClock.Elapsed, running ? [] : JobSaidLocked(rows));
+            _jobClock.Elapsed, running ? first : [.. first, .. JobSaidLocked(rows)]);
     }
 
     /// <summary>What to know about what a job made once it's over: where the new files are, and that an official update can't go on top of a
@@ -547,13 +593,14 @@ internal sealed class Session : IUiSink, IDisposable
             LeaveJobViewLocked();
     }
 
-    /// <summary>Back to the list from a job's view: what a check went through is as it was before it.</summary>
+    /// <summary>Back to the list from a job's view: what a check went through is as it was before it, but for a game it found can't be used, which
+    /// keeps saying so, as it's lost its tick.</summary>
     private void LeaveJobViewLocked()
     {
         _jobShown = false;
         if (_checkedBefore.Count == 0)
             return;
-        _rows = _rows.Select(r => _checkedBefore.TryGetValue(r.Key, out var before)
+        _rows = _rows.Select(r => _checkedBefore.TryGetValue(r.Key, out var before) && !(r.State == RowState.Failed && Help.CantBeUsed(r.Failure ?? ""))
             ? r with { State = before.State, DoneAs = before.DoneAs, OutputPath = before.OutputPath, OutputBytes = before.OutputBytes, Failure = before.Failure }
             : r).ToList();
         _checkedBefore = [];
@@ -585,8 +632,7 @@ internal sealed class Session : IUiSink, IDisposable
                 {
                     Settings.Set("--keyset", Path.GetFullPath(path));
                     Settings.Save();
-                    _keyset = null;
-                    _reloadNeeded = true;
+                    KeysChangedLocked();
                 }
                 else
                 {
@@ -606,8 +652,8 @@ internal sealed class Session : IUiSink, IDisposable
             if (_activity != SessionActivity.Idle)
                 return;
             EndJobViewLocked();
-            _files.RemoveAll(f => row.Files.Contains(f, LocalNames.PathComparer));
-            _folders.RemoveAll(f => row.Files.Contains(f, LocalNames.PathComparer));
+            _files.RemoveAll(f => row.Files.Contains(f, LocalNames.PathComparer) || row.Originals.Contains(f, LocalNames.PathComparer));
+            _folders.RemoveAll(f => row.Files.Contains(f, LocalNames.PathComparer) || row.Originals.Contains(f, LocalNames.PathComparer));
             _rows.RemoveAll(r => r.Key == row.Key);
             _reloadNeeded = true;
         }
@@ -651,24 +697,109 @@ internal sealed class Session : IUiSink, IDisposable
             _summary = null;
             _lastOutput = null;
             _bestFirst = false;
+            _ticksYours = false;
+            _heldTicks = [];
             _set?.Dispose();
             _set = null;
         }
         Notify();
     }
 
-    /// <summary>Ticks or unticks a title for the jobs to come.</summary>
-    public void Toggle(TitleRow row)
+    /// <summary>Ticks or unticks a title for the jobs to come, which makes the list's ticks the person's. True when the note about that is due
+    /// (<see cref="TicksNote"/>), which each version shows its own way.</summary>
+    public bool Toggle(TitleRow row)
     {
+        bool note = false;
         lock (_gate)
         {
             if (_activity != SessionActivity.Idle)
-                return;
-            int index = _rows.FindIndex(r => r.Key == row.Key);
-            if (index >= 0)
-                _rows[index] = _rows[index] with { Selected = !_rows[index].Selected, ChosenByHand = true };
+                return false;
+            if (_rows.Any(r => r.Key == row.Key))
+                note = TakeTicksLocked([row.Key], r => !r.Selected, row.Key);
         }
         Notify();
+        return note;
+    }
+
+    /// <summary>
+    /// Games ticked or unticked by hand make the list's ticks the person's: from then on the app adds no tick and takes none away, except from a
+    /// game that can't be used any more, and every tick counts as theirs. A game still waiting for its first look only has a placeholder tick,
+    /// which that look decides, and then the list holds it (Judged). One that comes onto the list afterwards comes unticked (WithKeptTickLocked).
+    /// Worth it only hands the list back. True the first time since the program opened that this stops a game being ticked by itself: one whose
+    /// first look would tick it, or, with Thorough analysis, one still to be read in full, or whose first look may leave it to be. Not with
+    /// compression off, where there's no Worth it only. The same as the Switch's takeTicksLocked.
+    /// </summary>
+    /// <param name="touched">The games the person ticks or unticks.</param>
+    /// <param name="ticked">Whether each of them is ticked then.</param>
+    /// <param name="toggled">The one game ticked or unticked by itself, which is the person's choice rather than a game it stops.</param>
+    private bool TakeTicksLocked(HashSet<string> touched, Func<TitleRow, bool> ticked, string? toggled = null)
+    {
+        bool compressing = CompressingLocked(), thorough = compressing && TryReadOptions() is { Measure: true };
+        bool wouldTick = false;
+        var rows = new List<TitleRow>(_rows.Count);
+        foreach (var was in _rows)
+        {
+            var r = touched.Contains(was.Key) ? was with { Selected = ticked(was), ChosenByHand = true, LostTick = false } : was;
+            wouldTick |= compressing && r.Key != toggled && !was.ChosenByHand && !was.Yours && !r.ByMakers && (r.Estimate is null
+                ? r.State == RowState.Ready && !r.IsDone(BatchMode.Convert) && !r.IsFolder && !r.IsCompressed && (!r.Selected || (thorough && !r.ChosenByHand))
+                : thorough && !r.Selected && Unmeasured(r));
+            rows.Add(r.ChosenByHand || r.Yours || r.Estimate is null ? r : r with { Yours = true });
+        }
+        _rows = rows;
+        _ticksYours = true;
+        if (!wouldTick || _ticksNoted)
+            return false;
+        _ticksNoted = true;
+        return true;
+    }
+
+    /// <summary>Worth it only: ticks what's worth compressing now, and hands ticking back to the app, which goes on ticking and unticking by
+    /// itself as analyzing finds out more, until a game is ticked or unticked by hand again. Not with compression off, where there's nothing to
+    /// go by. False if it can't be done now.</summary>
+    public bool TickWorthIt()
+    {
+        lock (_gate)
+        {
+            if (_activity != SessionActivity.Idle || !CompressingLocked() || TryReadOptions() is not { } options)
+                return false;
+            HandBackTicksLocked();
+            _rows = _rows.Select(r => Judged(AsFoundLocked(r), options)).ToList();
+        }
+        Notify();
+        return true;
+    }
+
+    /// <summary>Ticking goes back to the app. A game off the list for now comes back as the app's to tick, unless it was ticked or unticked by
+    /// hand.</summary>
+    private void HandBackTicksLocked()
+    {
+        _ticksYours = false;
+        _heldTicks = _heldTicks.Where(h => h.Value.ChosenByHand).ToDictionary(h => h.Key, h => h.Value with { Yours = false });
+    }
+
+    /// <summary>A list left with no games once the person has taken them all off, one at a time, by removing the ticked ones or with Remove all,
+    /// hands ticking back, as Remove all does: the games added next are ticked as on a fresh list. A file still on it that isn't a game, such as
+    /// a damaged one, or a game under 1 MB that's hidden, doesn't change that. Not while a game on it is only off the list for now, as when the
+    /// drive it's on is taken out or a PC stops sharing: its tick is held, and a file of its own, or the original its copy was found for, is
+    /// still on the list. Then it keeps its tick for when it comes back. Not while the keys don't work either. Handing back, only a game hidden
+    /// for being under 1 MB keeps a tick given by hand, for when it's shown again.</summary>
+    /// <param name="hiddenSmall">The games left off for being under 1 MB, by their rows' keys.</param>
+    private void HandBackIfEmptyLocked(IReadOnlySet<string> hiddenSmall)
+    {
+        bool away = _heldTicks.Any(h => !hiddenSmall.Contains(h.Key) && h.Value.Files.Concat(h.Value.Originals)
+            .Any(f => _files.Contains(f, LocalNames.PathComparer) || _folders.Contains(f, LocalNames.PathComparer)));
+        if (_rows.Count > 0 || away)
+            return;
+        HandBackTicksLocked();
+        _heldTicks = _heldTicks.Where(h => hiddenSmall.Contains(h.Key)).ToDictionary(h => h.Key, h => h.Value);
+    }
+
+    /// <summary>A row's tick as reading the list leaves it, before anyone has touched it: a compressed game, or one its developer compressed,
+    /// that was chosen on its own is ticked as if by hand, and the rest are for judging.</summary>
+    private TitleRow AsFoundLocked(TitleRow row)
+    {
+        bool asked = PickedOnItsOwnLocked(row) && (row.AlreadyCompressed || (row.ByMakers && CompressingLocked()));
+        return row with { ChosenByHand = asked, Selected = asked || row.Selected, Yours = false, HeldToDo = false };
     }
 
     /// <summary>
@@ -681,18 +812,21 @@ internal sealed class Session : IUiSink, IDisposable
         if (Settings.Get("--nocompress") != "1")
             return [];
         lock (_gate)
-            return _rows.Where(r => r.Selected && SameSizeRepacked(r) && !r.IsDone(BatchMode.Convert)).Select(r => r.Name).ToArray();
+            return ListRowsLocked().Where(r => r.Selected && SameSizeRepacked(r) && !r.IsDone(BatchMode.Convert)).Select(r => r.Name).ToArray();
     }
 
-    public void UntickWithoutUpdate()
+    /// <summary>Unticks those, as the person's answer, which makes the list's ticks theirs. True when the note about that is due.</summary>
+    public bool UntickWithoutUpdate()
     {
+        bool note;
         lock (_gate)
         {
             if (_activity != SessionActivity.Idle)
-                return;
-            _rows = _rows.Select(r => r.Selected && SameSizeRepacked(r) ? r with { Selected = false, ChosenByHand = true } : r).ToList();
+                return false;
+            note = TakeTicksLocked(ListRowsLocked().Where(r => r.Selected && SameSizeRepacked(r)).Select(r => r.Key).ToHashSet(), _ => false);
         }
         Notify();
+        return note;
     }
 
     private static bool SameSizeRepacked(TitleRow row) =>
@@ -701,16 +835,19 @@ internal sealed class Session : IUiSink, IDisposable
     /// <summary>Comes out bigger, as a compressed game does with compression off.</summary>
     private static bool Grows(SizeEstimate estimate) => estimate.SavedFraction < -SavingRule.NothingToGain;
 
-    /// <summary>Ticks or unticks everything. Anything the minimum saving left out counts as chosen once it's ticked here.</summary>
-    public void SelectAll(bool selected)
+    /// <summary>Tick all or Untick all, on the games shown, each of which counts as ticked or unticked by hand, as the Switch's does. True when the
+    /// note about the ticks being the person's is due.</summary>
+    public bool SelectAll(bool selected)
     {
+        bool note;
         lock (_gate)
         {
             if (_activity != SessionActivity.Idle)
-                return;
-            _rows = _rows.Select(r => r with { Selected = selected, ChosenByHand = true }).ToList();
+                return false;
+            note = TakeTicksLocked((_jobShown ? JobRowsLocked() : ListRowsLocked()).Select(r => r.Key).ToHashSet(), _ => selected);
         }
         Notify();
+        return note;
     }
 
     /// <summary>
@@ -720,7 +857,7 @@ internal sealed class Session : IUiSink, IDisposable
     public void OptionChanged(string flag)
     {
         // The parts of a file name only change what new files are called: what's done stays done, as on the Switch.
-        if (flag is "--noautoupdate" or ProblemReports.Flag or "--noidinname" or "--noversioninname" or "--nodlccountinname" or "--nolz4inname")
+        if (flag is "--noautoupdate" or ProblemReports.Flag or "--noidinname" or "--versioninname" or "--nodlccountinname" or "--nolz4inname")
             return;
         if (flag == "--showunusable")
         {
@@ -747,6 +884,10 @@ internal sealed class Session : IUiSink, IDisposable
         bool decidesSelection = flag is "--minsaving";
         lock (_gate)
         {
+            // A game whose DLC stopped its file, which its row says to turn this off for, is to do again, with the tick that took away. Turning it
+            // on doesn't mend the DLC, so nothing is tried again then, as on the Switch.
+            if (flag == "--separatedlc" && Settings.Get("--separatedlc") == "1")
+                ReopenLocked(failure => failure.StartsWith("Its DLC", StringComparison.Ordinal));
             if (!decidesSelection)
             {
                 // What a job came to doesn't hold with the new option, so its view goes too.
@@ -780,7 +921,7 @@ internal sealed class Session : IUiSink, IDisposable
     }
 
     /// <summary>Holds a title against the minimum saving, or with compression off against there being anything for a repack to gain, leaving
-    /// alone anything someone has chosen by hand.</summary>
+    /// alone a tick that's the person's.</summary>
     private TitleRow Judged(TitleRow row, Options options)
     {
         // What a first look can't vouch for isn't left out on its say, but it isn't ticked either until it's been read in full (SavingRule.NotSure).
@@ -796,11 +937,20 @@ internal sealed class Session : IUiSink, IDisposable
         bool theirs = options.Compress && row.ByMakers;
         string again = !options.Compress || reason is not null ? ""
             : theirs ? TitleRow.UpdatesNeedOriginal : row.Estimate is { WasCompressed: true, AlreadyCompressed: false } && !notSure ? TitleRow.SmallerAgain : "";
-        return row with
+        // A tick the person gave stays as they left it, and so does any on a list whose ticks are theirs. A game still waiting for its first look
+        // there only has a placeholder tick, which that look decides, and then the list holds it, whatever's found or changed afterwards. The app
+        // never ticks what's compressed already, as reading the list doesn't, nor a game that can't be used.
+        bool decides = !row.ChosenByHand && !row.Yours && (!_ticksYours || row.Estimate is not null);
+        bool usable = row.State != RowState.Failed || !Help.CantBeUsed(row.Failure ?? "");
+        var judged = row with
         {
             BelowMinimum = reason, NotSure = notSure, AgainNote = again,
-            Selected = row.ChosenByHand ? row.Selected : reason is null && !notSure && !theirs,
+            Selected = decides ? reason is null && !notSure && !theirs && !row.IsCompressed && usable : row.Selected,
+            Yours = row.Yours || (_ticksYours && row.Estimate is not null),
         };
+        // Ticked as the person's while it was to do, and found not worth it, it stays in To do, where Compress does it.
+        bool chosen = judged.ChosenByHand || judged.Yours;
+        return judged with { HeldToDo = Settles(judged) && chosen && (row.HeldToDo || (!Settles(row) && judged.Selected)) };
     }
 
     /// <summary>The titles that gain the most for the time they take first, by what each is sure to save, as shown, then those that are measured
@@ -816,11 +966,27 @@ internal sealed class Session : IUiSink, IDisposable
     public void ReloadKeys()
     {
         lock (_gate)
-        {
-            _keyset = null;
-            _reloadNeeded = true;
-        }
+            KeysChangedLocked();
         StartReading();
+    }
+
+    /// <summary>The keys are read again with the list. A game they or its ticket couldn't open, which new ones may, is to do again, with the tick
+    /// that took away.</summary>
+    private void KeysChangedLocked()
+    {
+        _keyset = null;
+        _reloadNeeded = true;
+        ReopenLocked(Help.KeysCantOpen);
+    }
+
+    /// <summary>Games that failed for a reason that may have gone are to do again, with the tick the failure took away, off the list for now
+    /// too.</summary>
+    private void ReopenLocked(Func<string, bool> failedFor)
+    {
+        TitleRow Reopened(TitleRow r) => r.State == RowState.Failed && failedFor(r.Failure ?? "")
+            ? r with { State = RowState.Ready, Failure = null, Selected = r.Selected || r.LostTick, LostTick = false } : r;
+        _rows = _rows.Select(Reopened).ToList();
+        _heldTicks = _heldTicks.ToDictionary(h => h.Key, h => Reopened(h.Value));
     }
 
     /// <summary>False if nothing was started, because every title already has an answer or something else is running. A thorough analysis
@@ -856,15 +1022,17 @@ internal sealed class Session : IUiSink, IDisposable
     }
 
     /// <summary>What the ticked games save worked out afresh, as the Switch's "Analyze the ticked games again" does: what was known about them
-    /// is forgotten, and a thorough analysis reads them in full again too. False if none is ticked, or something else is running.</summary>
+    /// is forgotten, and a thorough analysis reads them in full again too. Those of the view the list is on, as Analyze does them, and their
+    /// ticks stay as they are on a list whose ticks are the person's. False if none is ticked, or something else is running.</summary>
     public bool AnalyzeAgain()
     {
         GiveWay();
         lock (_gate)
         {
-            if (_activity != SessionActivity.Idle || !_rows.Any(r => r.Selected && !r.IsDone(BatchMode.Convert)))
+            var again = ListRowsLocked().Where(r => r.Selected && !r.IsDone(BatchMode.Convert)).Select(r => r.Key).ToHashSet();
+            if (_activity != SessionActivity.Idle || again.Count == 0)
                 return false;
-            _rows = _rows.Select(r => r.Selected && !r.IsDone(BatchMode.Convert)
+            _rows = _rows.Select(r => again.Contains(r.Key)
                 ? r with
                 {
                     Estimate = null, BelowMinimum = null, NotSure = false, AgainNote = "",
@@ -918,11 +1086,13 @@ internal sealed class Session : IUiSink, IDisposable
                 // original game. A title nobody has analyzed yet gets its answer now, so the time isn't spent on one that gains too little. One a
                 // first look can't vouch for is read in full first, writing nothing, and done only if that finds it worth it. One ticked by hand
                 // is done whatever it saves. One compressed before, with nothing new to make of it, is judged whatever the minimum, as made again
-                // it can save nothing at all: a copy made again to hold its DLC is made anyway, as on the command line.
+                // it can save nothing at all: a copy made again to hold its DLC is made anyway, as on the command line. Any tick on a list whose
+                // ticks are the person's counts as theirs too, but one its developer compressed still needs their own.
                 bool byHand = row.ChosenByHand || only is not null;
                 string? asItIs = !options.Compress ? null
                     : row.IsCompressed ? jobs.Any(Analyzer.WasCompressed) ? "it's already compressed" : "nothing to gain: it's already as small as it gets"
                     : row.ByMakers && !byHand ? TitleRow.UpdatesNeedOriginal : null;
+                byHand |= row.Yours;
                 if (asItIs is not null)
                 {
                     _leftOut++;
@@ -998,12 +1168,15 @@ internal sealed class Session : IUiSink, IDisposable
     /// worth it first, then the rest, the most they're sure to save first. Not what's compressed already, which is a fact about the file. Growing
     /// on a first look's say is no fact (SizeEstimate.SureToGrow), so those are read too.</summary>
     private List<TitleRow> ToMeasure() => CurrentRows()
-        .Where(r => r.Estimate is { Measured: false, AlreadyCompressed: false } && r.State == RowState.Ready
-            && !r.IsDone(BatchMode.Convert) && !r.IsFolder)
+        .Where(Unmeasured)
         .OrderBy(r => r.NotSure ? 0 : 1)
         .ThenByDescending(r => r.NotSure ? r.Estimate!.SavedFraction : 0)
         .ThenByDescending(r => r.NotSure ? 0 : r.Estimate!.SureSavedBytes)
         .ToList();
+
+    /// <summary>Still to be read in full by a thorough analysis, wherever it's shown.</summary>
+    private static bool Unmeasured(TitleRow r) =>
+        r.Estimate is { Measured: false, AlreadyCompressed: false } && r.State == RowState.Ready && !r.IsDone(BatchMode.Convert) && !r.IsFolder;
 
     /// <summary>Measures these, saying what came of it, for a thorough analysis.</summary>
     private void MeasureRows(IReadOnlyList<TitleRow> rows, Options options)
@@ -1299,9 +1472,9 @@ internal sealed class Session : IUiSink, IDisposable
         {
             if (_activity == SessionActivity.Measuring)
             {
-                // What it found, and that the ones worth it are ticked now.
+                // What it found, ticked or not, as the list's ticks may be the person's.
                 var measured = _rows.Where(r => keys.Contains(r.Key) && r.Estimate is { Measured: true }).ToList();
-                var worth = measured.Where(r => r.BelowMinimum is null && !r.NotSure && r.Selected).ToList();
+                var worth = measured.Where(r => r.BelowMinimum is null && !r.NotSure && r.AgainNote != TitleRow.UpdatesNeedOriginal).ToList();
                 var found = new List<string> { $"{measured.Count} {(measured.Count == 1 ? "game" : "games")} measured in {ProgressReporter.FormatElapsed(elapsed)}" };
                 found.Add(worth.Count == 0 ? "none worth compressing"
                     : $"{worth.Count} worth compressing, saving at least {ProgressReporter.Format(worth.Sum(r => r.Estimate!.SureSavedBytes))}");
@@ -1403,7 +1576,10 @@ internal sealed class Session : IUiSink, IDisposable
                 failures++;
                 string message = Failures.Describe(e);
                 Ui.Error($"FAILED: {message}");
-                Update(row.Key, r => r with { State = RowState.Failed, Failure = message });
+                // One that can't be done as it is, damaged, or that the keys or its ticket can't open, loses its tick, whoever gave it. One
+                // that failed for another reason keeps it, to be tried again.
+                bool cant = Help.CantBeUsed(message);
+                Update(row.Key, r => r with { State = RowState.Failed, Failure = message, Selected = r.Selected && !cant, LostTick = (r.Selected || r.LostTick) && cant });
                 ProblemReports.JobFailed(message);
             }
             lock (_gate)
@@ -1444,8 +1620,8 @@ internal sealed class Session : IUiSink, IDisposable
             var ticked = _rows.Where(r => r.Selected).ToList();
             foreach (var row in ticked)
             {
-                _files.RemoveAll(f => row.Files.Contains(f, LocalNames.PathComparer));
-                _folders.RemoveAll(f => row.Files.Contains(f, LocalNames.PathComparer));
+                _files.RemoveAll(f => row.Files.Contains(f, LocalNames.PathComparer) || row.Originals.Contains(f, LocalNames.PathComparer));
+                _folders.RemoveAll(f => row.Files.Contains(f, LocalNames.PathComparer) || row.Originals.Contains(f, LocalNames.PathComparer));
             }
             _rows.RemoveAll(r => r.Selected);
             _reloadNeeded = true;
@@ -1785,6 +1961,23 @@ internal sealed class Session : IUiSink, IDisposable
         }
     }
 
+    /// <summary>A game going off the list without being taken off it keeps the person's tick for when it comes back: once the keys work again,
+    /// when games under 1 MB are shown again, or once another program lets go of its file. On a list whose ticks are the person's, so does one
+    /// still waiting for its first look, so it doesn't come back as a game that's new to the list.</summary>
+    private void KeepTicksLocked(IEnumerable<TitleRow> leaving)
+    {
+        foreach (var row in leaving.Where(r => _ticksYours || r.ChosenByHand || r.Yours))
+            _heldTicks[row.Key] = row;
+    }
+
+    /// <summary>A game coming onto the list with the tick the person gave it before it went off. Any other that comes onto a list whose ticks are
+    /// the person's comes unticked, and the list holds it so, until it's ticked by hand or Worth it only: it's analyzed all the same, so its row
+    /// says what it would save. One chosen on its own that's ticked as if by hand, such as a compressed game, stays so.</summary>
+    private TitleRow WithKeptTickLocked(TitleRow row) => _heldTicks.Remove(row.Key, out var kept)
+        ? row with { Selected = kept.Selected, ChosenByHand = kept.ChosenByHand, Yours = kept.Yours, LostTick = kept.LostTick }
+        : _ticksYours && !row.ChosenByHand ? row with { Selected = false, Yours = true }
+        : row;
+
     /// <summary>Opens every file and game folder, and puts what's in them on the list in place of what was there.</summary>
     private void ReadInto(List<string> files, List<string> folders, Action<string, int, int> reading, CancellationToken token)
     {
@@ -1800,6 +1993,7 @@ internal sealed class Session : IUiSink, IDisposable
             lock (_gate)
             {
                 _keyProblem = e.Message;
+                KeepTicksLocked(_rows);
                 _rows.Clear();
                 _issues.Clear();
             }
@@ -1819,6 +2013,8 @@ internal sealed class Session : IUiSink, IDisposable
         var nspCopies = CopiesOf(set, files, keyset, held);
         lock (_gate)
             _heldCopies = held;
+        // Each game's files on the list, for a game then listed as its copy, which goes with them.
+        var originalsOf = set.FilesOf();
         if (nspCopies is { Count: > 0 } madeHere)
         {
             set.Dispose();
@@ -1830,8 +2026,11 @@ internal sealed class Session : IUiSink, IDisposable
         }
         // Games under 1 MB, like forwarders, are left off as on the Switch, with the option to list them.
         var current = TryReadOptions();
+        var smallIds = set.Jobs.Select(j => j.ApplicationId).ToHashSet();
         if (current is not null)
             set.LeaveOutSmall(current);
+        smallIds.ExceptWith(set.Jobs.Select(j => j.ApplicationId));
+        var hiddenSmall = smallIds.Select(id => $"game|{id:X16}").ToHashSet();
 
         // Game folders are only read again when they're new, as their size means going through every file in them.
         var opened = new Dictionary<string, GameFolder>();
@@ -1890,6 +2089,9 @@ internal sealed class Session : IUiSink, IDisposable
                 int dlc = jobs.Count(j => !j.IsBaseGame);
                 string key = $"game|{game.Key:X16}";
                 var paths = jobs.SelectMany(j => j.Update is { } update ? new[] { j.Main.Archive.FilePath, update.Archive.FilePath } : [j.Main.Archive.FilePath]).ToArray();
+                // A game listed as its copy, whether found in the NSP folder or beside its original on the list, goes with every listed file of that game.
+                string[] originals = paths.Any(p => !files.Contains(p, LocalNames.PathComparer)) || main.IsOwnOutput
+                    ? originalsOf[game.Key].Distinct(LocalNames.PathComparer).ToArray() : [];
                 // It's compressed as compressing would leave all of it as it is: a game whose mark says making it again gains nothing, or with
                 // nothing to compress, and its DLC in its file, or DLC without their game held in one file. A DLC with nothing to compress goes
                 // into its game's file as it is, so its headers don't say this tool made it. Beside this tool's copy of its game, one with no file
@@ -1937,12 +2139,15 @@ internal sealed class Session : IUiSink, IDisposable
                     // unless it was chosen on its own: then it's ticked, ready to send to the Switch.
                     Selected = (!compressed && !theirs) || picked,
                     ChosenByHand = (compressed || theirs) && picked,
+                    Originals = originals,
                 };
                 // With compression off, one in one piece has nothing for a repack to gain, which is known before it's analyzed.
                 if (!CompressingLocked() && NothingToGainRepacked(row) && !PickedOnItsOwnLocked(row))
                     row = row with { Selected = false, BelowMinimum = "nothing to gain: no update to make part of it" };
                 if (previous.TryGetValue(key, out var known))
-                    row = known with { Name = row.Name, Detail = row.Detail, ShortDetail = row.ShortDetail, InputBytes = row.InputBytes, PackedBytes = row.PackedBytes, Files = paths, Icon = row.Icon, Notes = rowNotes, AlreadyCompressed = compressed, DlcWithoutFile = withoutFile, DlcNotInFile = copy, Smaller = row.Smaller, ByMakers = byMakers };
+                    row = known with { Name = row.Name, Detail = row.Detail, ShortDetail = row.ShortDetail, InputBytes = row.InputBytes, PackedBytes = row.PackedBytes, HasUpdate = row.HasUpdate, Files = paths, Originals = originals, Icon = row.Icon, Notes = rowNotes, AlreadyCompressed = compressed, DlcWithoutFile = withoutFile, DlcNotInFile = copy, Smaller = row.Smaller, ByMakers = byMakers };
+                else
+                    row = WithKeptTickLocked(row);
                 _rows.Add(row);
                 _jobs[key] = jobs;
             }
@@ -1960,9 +2165,17 @@ internal sealed class Session : IUiSink, IDisposable
                 var row = new TitleRow(key, folder.Name, detail, folder.Bytes, [folder.Path]) { IsFolder = true, Icon = folder.Icon, Notes = copyNotes };
                 if (previous.TryGetValue(key, out var known))
                     row = known with { Name = row.Name, Detail = row.Detail, InputBytes = row.InputBytes, Icon = row.Icon, Notes = row.Notes, Smaller = row.Smaller };
+                // Another copy of the game folder was the one listed, and this newer one is now: it's the same game, with the tick that one had.
+                else if (ordered.Skip(1).Select(o => o.Key).FirstOrDefault(previous.ContainsKey) is { } was && previous.Remove(was, out var before))
+                    row = row with { Selected = before.Selected, ChosenByHand = before.ChosenByHand, Yours = before.Yours, LostTick = before.LostTick };
+                else
+                    row = WithKeptTickLocked(row);
                 _rows.Add(row);
                 _gameFolders[key] = folder;
             }
+            var listed = _rows.Select(r => r.Key).ToHashSet();
+            KeepTicksLocked(previous.Values.Where(r => !listed.Contains(r.Key)));
+            HandBackIfEmptyLocked(hiddenSmall);
             if (_bestFirst)
                 _rows = BestFirst(_rows);
             _issues = Grouped(set.Problems.Concat(folderProblems));

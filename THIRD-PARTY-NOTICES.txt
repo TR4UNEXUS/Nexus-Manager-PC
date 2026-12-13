@@ -27,7 +27,7 @@ licences and notices are included in the Windows/notices directory of the kit.
 
 NSZ decompression uses ZstdSharp.Port 0.8.8 (MIT). The Windows distribution includes its license and the Nexus HATS Desktop license.
 
-NexusCompressionHost uses hacBrewPackLZ 1.5.4 under GNU GPL version 2.
+NexusCompressionHost uses hacBrewPackLZ 1.5.7 under GNU GPL version 2.
 The Compression folder includes its license, corresponding source and build project.
 https://gitlab.com/ismaellozanoperezserrano/hacbrewpacklz
 

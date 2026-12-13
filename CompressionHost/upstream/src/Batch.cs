@@ -60,6 +60,13 @@ internal static class Batch
         if(mode==BatchMode.Convert)options.PlanCompressionProgress?.Invoke(set.Jobs);
         var converter = mode == BatchMode.Convert ? new TitleConverter(options, keyset) : null;
         var extractor = mode == BatchMode.Extract ? new TitleExtractor(options) : null;
+        // Said once before a game is made one with its update, as the screens say it as such a job starts. One its developer compressed is
+        // left out below, so it doesn't count.
+        if (converter is not null && set.Jobs.Any(job => job.IsBaseGame && job.Update is not null && !(options.Compress && Analyzer.ByMakers(job))))
+        {
+            Ui.Info("");
+            Ui.Info(TitleJob.LaterUpdateMayNeedOriginal);
+        }
         string? spool = options.TempDir ?? (options.NspDirSet ? options.NspDir : null);
         int failures = 0;
         int leftOut = 0;
@@ -450,6 +457,11 @@ internal sealed class TitleConverter
             {
                 try
                 {
+                    // For the tests, a DLC found damaged as it goes into its game's file, or one the disk it's on stops giving.
+                    if (title != job && ProblemReports.TestProblem is "dlc damaged" or "dlc unreadable")
+                        throw ProblemReports.TestProblem == "dlc damaged"
+                            ? new ToolException("Its game data: hash check failed at offset 0x10000. The file is damaged, for the tests")
+                            : new IOException("The specified network name is no longer available, for the tests.");
                     WriteTitle(nsp, title);
                 }
                 catch (Exception e) when (title != job && IsDlcFailure(e))
@@ -533,7 +545,7 @@ internal sealed class TitleConverter
         string name;
         if (job.IsBaseGame && job.TitleName is { } title)
         {
-            name = FileNames.ForGame(title, job.Main.Meta.TitleId, version, dlcCount, _options.Compress, _options.Name);
+            name = FileNames.ForGame(title, job.Main.Meta.TitleId, version, dlcCount, _options.Compress, _options.Name, job.DisplayVersion);
         }
         else
         {

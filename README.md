@@ -25,6 +25,13 @@ Open the installer, then start **Nexus Manager for PC** from the Windows Start m
 
 The original PC install and sync workflow requires **Nexus HATS NX1** and **Switch Nexus Manager 0.2.33** or later. Use Switch Manager **0.2.40 or later** for compressed game replacements. For the game-folder workflow below, use **Nexus HATS NX2**, **Nexus Manager for PC 0.1.19** and **Switch Manager 0.2.54** or later.
 
+## Changes in 0.1.47
+
+- Direct Play can now compress a game on your computer before copying it to USB or sending it to a paired Switch over Wi-Fi. Turn on **Compress for Direct Play (beta)** to try it.
+- Choose a base game with its matching update and DLC to make one verified, playable NSP. Keep your originals for future updates.
+- For SMB or NFS, use **Save compressed folder… (beta)** to save to a share mounted on your PC. Then select the new game folder in the **SMB / NFS Explorer** and link it to HOME.
+- Updated the bundled hacBrewPackLZ compressor to 1.5.7.
+
 ## Changes in 0.1.46
 
 - In the paired SMB and NFS explorer, select an NSZ or XCZ to create a playable NSP or XCI in the same NAS folder. The original stays in place. This needs Switch Manager 0.2.88 and write access to the share.
@@ -121,7 +128,9 @@ For a new USB install, select **Install games → Compress before installing**. 
 
 For an installed USB game, select **USB library → Compress game** and confirm the drive. Manager uses temporary space on the PC for the original and compressed packages. It stages and checks the new files on USB before replacing the installed copy, then clears its working files. Allow free space on USB for the compressed copy as well. If the drive disconnects, reopen the USB library on the same PC and drive to finish recovery. Open **Switch Manager 0.2.40 or later** with the drive connected. The PC writes a verified change record to USB. On startup, Switch Manager uses it to update the USB map and HOME registration. Drives compressed with earlier PC versions can use their existing records. If the drive lacks a usable permission backup, Manager asks you to select your original package.
 
-Compression merges the selected update into the rebuilt base game. Keep your original packages so you can rebuild with future updates. A separate update for the original base can prevent the compressed game from starting. The upstream compressor requires compatible signature patches and Switch system software 12.0.0 or newer. [hacBrewPackLZ documentation](https://gitlab.com/ismaellozanoperezserrano/hacbrewpacklz/-/blob/c7ce8f833d9901c30645b94afaca4dd8c08be845/README.md)
+Compression merges the selected update into the rebuilt base game. Keep your original packages so you can rebuild with future updates. A separate update for the original base can prevent the compressed game from starting. The upstream compressor requires compatible signature patches and Switch system software 12.0.0 or newer. [hacBrewPackLZ documentation](https://gitlab.com/ismaellozanoperezserrano/hacbrewpacklz/-/blob/694868b4e048dff84884ee9746e44d0d8392c41f/README.md)
+
+Direct Play compression is available as an opt-in beta. Select a base game with its update and DLC, then choose **Compress for Direct Play (beta)** before copying to USB or uploading over Wi-Fi. The PC builds and verifies a playable LZ4 NSP. Use a fresh destination and keep the original packages for later updates. For SMB or NFS, choose **Save compressed folder… (beta)** and select a share mounted on your PC. Link the resulting game folder through the SMB / NFS Explorer.
 
 ## Games already on your USB drive
 

@@ -108,7 +108,7 @@ internal static class OptionCatalog
             CommandHelp = "Skip titles that would save less than this percentage. Each one is analyzed first. Default off",
         },
         new("--measure", "Thorough analysis", OptionKind.Toggle, OptionUse.Convert,
-            "On, analyzing goes on after its quick first look at each game to read every game in full, writing nothing, the ones it could change the answer for first, so every figure is exact and the ones worth it are ticked. The list can be used meanwhile, and compressing or anything else stops it. Off, games a first look can't vouch for stay unticked.")
+            "On, analyzing goes on after its quick first look at each game to read every game in full, writing nothing, the ones it could change the answer for first, so every figure is exact and the ones worth it are ticked, until you tick or untick a game yourself. The list can be used meanwhile, and compressing or anything else stops it. Off, games a first look can't vouch for stay unticked.")
         {
             Default = "1", DefaultApplies = true,
             Brief = "Reads every game in full for exact figures",
@@ -177,7 +177,12 @@ internal static class OptionCatalog
     public static readonly OptionGroup Names = new("File names",
     [
         new("--noidinname", "Title ID", OptionKind.Toggle, Rebuilds, NamePartHelp) { Inverted = true, CommandHelp = "Leave the title ID out of new files' names" },
-        new("--noversioninname", "Version", OptionKind.Toggle, Rebuilds, NamePartHelp) { Inverted = true, CommandHelp = "Leave the version out of new files' names" },
+        new("--versioninname", "Version", OptionKind.Choice, Rebuilds,
+            "Readable is the version the game shows. Number is the one the console counts, for tools that read it from names.")
+        {
+            Choices = FileNames.VersionChoices, Default = "Number",
+            CommandHelp = "The version in new files' names: Readable, as the game shows it, Number or Off. Default Number. --noversioninname is Off",
+        },
         new("--nodlccountinname", "How many DLC", OptionKind.Toggle, Rebuilds, NamePartHelp) { Inverted = true, CommandHelp = "Leave how many DLC out of new files' names" },
         new("--nolz4inname", "[LZ4]", OptionKind.Toggle, Rebuilds, NamePartHelp) { Inverted = true, CommandHelp = "Leave [LZ4] out of new files' names" },
     ]);
@@ -520,6 +525,9 @@ internal sealed class Settings
                 // list started on everything, and does the once more.
                 else if (flag == "--showcompressed" && value == "1")
                     settings._values.TryAdd(ViewKey, "everything");
+                // Version in names, on or off before, is now a choice of three: off stays off.
+                else if (flag == "--noversioninname" && value == "1")
+                    settings._values.TryAdd("--versioninname", "Off");
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -561,9 +569,10 @@ internal sealed class Settings
     {
         if (!OptionCatalog.Names.Options.Contains(option))
             return option.Help;
-        // Each is on while its flag isn't.
-        var parts = new NameParts(Get("--noidinname") != "1", Get("--noversioninname") != "1", Get("--nodlccountinname") != "1", Get("--nolz4inname") != "1");
-        return $"{option.Help}\nLike: {FileNames.ForGame("Horizon Chase Turbo", 0x01009EA00B714000, 1572864, 3, true, parts)}";
+        // Each is on while its flag isn't, and the version is as it's chosen. The example is the one 1.6.0 shows, with its real values.
+        var parts = new NameParts(Get("--noidinname") != "1", true, Get("--nodlccountinname") != "1", Get("--nolz4inname") != "1");
+        parts = FileNames.WithVersion(parts, Get("--versioninname")) ?? parts;
+        return $"{option.Help}\nLike: {FileNames.ForGame("DAVE THE DIVER", 0x010097F018538000, 3080192, 6, true, parts, "1.0.6.1267")}";
     }
 
     /// <summary>What's set, as it's saved.</summary>

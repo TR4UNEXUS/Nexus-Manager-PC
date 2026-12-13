@@ -16,6 +16,7 @@ internal sealed partial class MainWindow
     readonly TextBox code=new(){PlaceholderText="Pairing code",MaxLength=6,Width=125};
     readonly TextBox ftp=new(){PlaceholderText="FTP address",Width=155};
     readonly ListBox remote=new();
+    readonly CheckBox remoteCompression = new() { Content = DirectPlayCompression.Label };
     const int DirectPlayTab=8;
     readonly List<string> directResults=[];
     readonly ComboBox category=new(){ItemsSource=new[]{"Switch games","NROs","Ticket Manager","USB Browser","Mods","SD Card Browser","Clean up","Saves","Direct Play"},SelectedIndex=0};
@@ -69,6 +70,7 @@ internal sealed partial class MainWindow
             deleteMod.IsEnabled=link is PairedSwitch && remote.SelectedItem is ModEntry{CanRemove:true};
             sendGame.IsVisible=folder.IsVisible=export.IsVisible=tab==0;
             networkExplorer.IsVisible=tab==DirectPlayTab;networkExplorer.IsEnabled=link is PairedSwitch;
+            remoteCompression.IsVisible=tab==DirectPlayTab;
             direct.IsVisible=tab is 0 or DirectPlayTab;
             direct.IsEnabled=link is PairedSwitch && snapshot?.DirectUploads==true;
             nro.IsVisible=tab==1;remove.IsVisible=tab is 0 or 1 or 2;
@@ -102,7 +104,7 @@ internal sealed partial class MainWindow
             Row(Button("Find Switch",FindSwitch),devices,code,Button("Pair / connect",Connect),Button("Forget",Forget)),
             Row(ftp,Button("Connect FTP",async()=>{await ReadRemote(new SwitchFtp(ftp.Text??""));}),Button("USB cableâ€¦",OpenCable),Button("Open saved libraryâ€¦",OpenMap)),
             Row(category,gameLocation,gameSort,driveFilter,Button("Refresh",async()=>{if(BrowserOpen||category.SelectedIndex is 4 or 6 or 7 or DirectPlayTab)await ShowRemote();else await ReadRemote(Connection);}),up),
-            Row(modButton,deleteMod,sendGame,folder,direct,networkExplorer,export,nro,remove,cut,copy,paste,upload,deleteFile,deleteClean,deleteAllClean,saveFiles,saveOut,saveIn,saveSD)),remote);
+            Row(modButton,deleteMod,sendGame,folder,direct,remoteCompression,networkExplorer,export,nro,remove,cut,copy,paste,upload,deleteFile,deleteClean,deleteAllClean,saveFiles,saveOut,saveIn,saveSD)),remote);
         bool AcceptDrop()=>!busy&&link!=null&&(category.SelectedIndex==0||
             category.SelectedIndex==DirectPlayTab&&link is PairedSwitch&&snapshot?.DirectUploads==true||
             category.SelectedIndex==4&&link is PairedSwitch&&snapshot?.SharedUsbAvailable==true||
@@ -457,18 +459,34 @@ internal sealed partial class MainWindow
         if(scan.Unreadable>0)errors.Add($"{scan.Unreadable} paths could not be read.");
         foreach(var p in scan.Files.Select(file=>file.Path))try{selected.Add(await Task.Run(()=>GameFolderMetadata.Read(p,k,Token)));}catch(Exception e)when(PackageInstallQueue.CanReport(e)){errors.Add(Path.GetFileName(p)+" â€” "+e.Message);}
         if(selected.Count==0){await ShowRemote();status.Text=string.Join("\n",errors);return;}
+        bool beta = remoteCompression.IsChecked==true;
+        if(beta && !await Confirm(DirectPlayCompression.Label,DirectPlayCompression.Help,"Continue"))return;
+        var stage = new Progress<string>(s => status.Text = s);
         var root=await paired.Browse([]);var folders=root.Any(f=>f.Folder && f.Name.Equals("Games",StringComparison.OrdinalIgnoreCase))?await paired.Browse(["Games"]):[];
         int done=0;
+        int familyCount=selected.Select(p=>p.FamilyId).Distinct().Count();
         int nextFile=1;
         foreach(var group in selected.GroupBy(p=>p.FamilyId)){
             int fileIndex=nextFile;
-            nextFile+=group.Count();
+            nextFile+=beta ? 1 : group.Count();
             string title=GameFolderWriter.SuggestedName(group), family=group.Key.ToString("X16"), suffix=" ["+family+"]";
             try{
                 var matches=folders.Where(f=>f.Folder && f.Name.EndsWith(suffix,StringComparison.OrdinalIgnoreCase)).ToArray();
                 if(matches.Length>1)throw new IOException("Multiple game folders match this title.");
                 var folder=matches.FirstOrDefault()?.Name??title+suffix;
-                foreach(var part in group){
+                using var job = beta ? new CompressionJob() : null;
+                IReadOnlyList<GameFolderPackage> parts = group.ToArray();
+                if (job != null) {
+                    parts = [await DirectPlayCompression.Prepare(job, parts, k, KeyFile, stage, token)];
+                    if (matches.Length == 1) {
+                        var existing = await paired.Browse(["Games", folder]);
+                        var game = parts[0].Games.OrderBy(g=>g.Id).First();
+                        var filename = $"{game.Id:X16} [v{game.Version}].nsp";
+                        if (existing.Any(f => f.Folder || !f.Name.Equals(filename,StringComparison.OrdinalIgnoreCase)))
+                            throw new IOException("This game folder contains other files. Use a fresh destination for the compressed copy.");
+                    }
+                }
+                foreach(var part in parts){
                     var compressed=Path.GetExtension(part.SourcePath).ToLowerInvariant() is ".nsz" or ".xcz";
                     status.Text=(compressed?"Converting on this PC · ":"Checking on this PC · ")+title;
                     bar.Value=0;
@@ -485,7 +503,7 @@ internal sealed partial class MainWindow
                     try{
                         await paired.SendDirect(folder,family,$"{game.Id:X16} [v{game.Version}]{package.Extension}",
                             package.Content,package.Digest,progress,Token,
-                            ()=>status.Text="Checking the existing file on Switch USB · "+title,fileIndex++,selected.Count);
+                            ()=>status.Text="Checking the existing file on Switch USB · "+title,fileIndex++,beta ? familyCount : selected.Count);
                     }finally{active=false;}
                 }
                 status.Text="Adding "+title+" to HOME…";

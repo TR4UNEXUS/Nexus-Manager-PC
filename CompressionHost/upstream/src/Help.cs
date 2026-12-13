@@ -28,7 +28,8 @@ internal static class Help
             "If it's none of these, report the problem, with the game and the error code.",
             "a-game-wont-start"),
         new("Updating a compressed game",
-            "An update has to be made part of a compressed game, which this app does. Add the compressed game and the new update here together and compress them, and they come out as one compressed game. On the Switch, the Switch app makes an update part of the installed game, whether it was installed the usual way or sent to it. The original game isn't needed, except for some games an older version of this app compressed, and for games their developer compressed, such as many newer ones. It says so when it is.\n\n" +
+            "An update has to be made part of a compressed game, which this app does. Add the compressed game and the new update here together and compress them, and they come out as one compressed game. On the Switch, the Switch app makes an update part of the installed game, whether it was installed the usual way or sent to it.\n\n" +
+            "A game compressed alone takes any later update. One compressed with its update in it usually does too, but a later update can need the original game, so keep its file. Some games an older version of this app compressed need it too, and so do games their developer compressed, such as many newer ones. This app says so when one does.\n\n" +
             "To stop the console updating games by itself, turn off Auto-Update Software in its System Settings, under System.",
             "updating-a-game"),
         new("A key is missing",
@@ -85,7 +86,7 @@ internal static class Help
             // A game compressed, repacked or cut down that doesn't have a part of the original an update reads. Before 1.5 the error said "the
             // compressed copy", which a saved error can still say.
             : Has("compressed game doesn't have") || Has("repacked game doesn't have") || Has("cut-down game doesn't have") || Has("the compressed copy doesn't have")
-                ? "This update needs the original game."
+                ? "Needs the original game: add its file."
             : Has("enough room") || Has("not enough space") ? "There isn't enough free space."
             : Has("Couldn't tell how much room is left") ? "The console didn't say how much room is left. Try again."
             : Has("enough memory") || Has("enough free memory") ? "There isn't enough memory."
@@ -98,6 +99,34 @@ internal static class Help
                 || Has("ended earlier than expected") ? "Damaged: dump or download it again."
             : whereItSays is null ? "Something went wrong." : $"Something went wrong. {whereItSays}";
     }
+
+    /// <summary>What a file that can't be used says on the list. An update that needs parts of the original game a compressed copy doesn't
+    /// have says so in a few words, with what to do: its full reason stays on the command line, in a report and in the line's details. Anything
+    /// else is said as it is.</summary>
+    public static string IssueLine(InputIssue issue)
+    {
+        string said = issue.Message;
+        int needs = said.IndexOf(") needs parts of the original game that the compressed game in '", StringComparison.Ordinal);
+        int name = needs < 0 ? -1 : said.LastIndexOf("' (v", needs, StringComparison.Ordinal);
+        return name > 0 && said.EndsWith(TitleSet.GiveOriginal, StringComparison.Ordinal) ? $"{said[..(name + 1)]} needs the original game: add its file." : said;
+    }
+
+    /// <summary>The game itself can't be done as it is: it's damaged, an update isn't for it, or the keys or its ticket can't open it, so it loses
+    /// its tick, whoever gave it. Trouble with the disk, the room or memory may go another way next time. As cantBeUsed on the Switch.</summary>
+    public static bool CantBeUsed(string failure)
+    {
+        // A DLC that stops its game's file says why after its name (TitleConverter.DlcFailed), and only that decides it: a disk that stops giving
+        // it may go another way next time.
+        if (failure.StartsWith("Its DLC", StringComparison.Ordinal) && failure.IndexOf("': ", StringComparison.Ordinal) is int at and >= 0)
+            return CantBeUsed(failure[(at + 3)..]);
+        string plain = PlainReason(failure, null);
+        bool Has(string text) => plain.Contains(text, StringComparison.Ordinal);
+        return !Has("SD card") && (Has("amaged") || Has("keys") || Has("ticket") || Has("different copy") || Has("eeds the"));
+    }
+
+    /// <summary>Of those, the keys or its ticket couldn't open it, which other keys may.</summary>
+    public static bool KeysCantOpen(string failure) => PlainReason(failure, null) is var plain
+        && (plain.Contains("keys", StringComparison.Ordinal) || plain.Contains("ticket", StringComparison.Ordinal));
 
     /// <summary>What the file system's own error code (2002-NNNN) in a failure means, where nothing in its words says: each number, or range of
     /// them, as the system's list of them has it. The first code with a meaning goes; null if there's none. As plainForFileSystemCode on the

@@ -147,7 +147,10 @@ internal sealed class Options
                 case "--verify": o.VerifyAfterBuild = true; break;
                 case "--separatedlc": o.SeparateDlc = true; break;
                 case "--noidinname": o.Name = o.Name with { TitleId = false }; break;
-                case "--noversioninname": o.Name = o.Name with { Version = false }; break;
+                case "--noversioninname": o.Name = o.Name with { Version = false, Readable = false }; break;
+                case "--versioninname":
+                    o.Name = FileNames.WithVersion(o.Name, Value().Trim()) ?? throw new ToolException($"{arg} takes {string.Join(", ", FileNames.VersionChoices)}");
+                    break;
                 case "--nodlccountinname": o.Name = o.Name with { DlcCount = false }; break;
                 case "--nolz4inname": o.Name = o.Name with { Lz4 = false }; break;
                 case "--minsaving": o.MinSavingPercent = ParsePercent(Value(), arg); break;

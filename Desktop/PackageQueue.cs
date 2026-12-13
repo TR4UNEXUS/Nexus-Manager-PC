@@ -10,6 +10,7 @@ internal sealed partial class MainWindow
 {
     readonly ObservableCollection<QueuedFile> normalFiles=[], directFiles=[];
     readonly CheckBox compressInstall=new(){Content="Compress during install"};
+    readonly CheckBox compressDirect=new(){Content=DirectPlayCompression.Label};
     Control QueuePage(bool direct)
     {
         var files=direct?directFiles:normalFiles;
@@ -27,7 +28,9 @@ internal sealed partial class MainWindow
                 Button("Add folder…",async()=>{if(await Folder("Add a package folder") is string p) await Add([p]);}),
                 Button("Remove selected",()=>{foreach(var f in list.SelectedItems!.Cast<QueuedFile>().ToList())files.Remove(f);return Task.CompletedTask;}),
                 Button(direct?"Copy to USB":"Install to USB",direct?Direct:Install)),
-            direct?new TextBlock{IsVisible=false}:Row(compressInstall,Button("Scan savings",ScanQueue))),list);
+            direct?Row(compressDirect,Button("Save compressed folder… (beta)",async()=>{
+                if(await Folder("Choose a folder on this PC or a mounted network share") is string path)await DirectTo(path);
+            })):Row(compressInstall,Button("Scan savings",ScanQueue))),list);
         DragDrop.SetAllowDrop(panel,true);
         panel.AddHandler(DragDrop.DragOverEvent,(_,e)=>{
             e.DragEffects=!busy&&e.DataTransfer.TryGetFiles()!=null?DragDropEffects.Copy:DragDropEffects.None;

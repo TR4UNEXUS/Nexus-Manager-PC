@@ -177,6 +177,9 @@ partial class LibraryWindow:Form
         });
         stop=Btn("Cancel",()=>{active?.Cancel();discovery?.Cancel();});stop.Enabled=false;actions.Controls.Add(go);actions.Controls.Add(stop);install.Controls.Add(actions,0,5);
         actions.Controls.Add(compressInstall);
+        actions.Controls.Add(compressDirect);
+        exportDirect = Btn("Save compressed folder… (beta)", async () => await ExportDirect());
+        actions.Controls.Add(exportDirect);
         gameFolders.CheckedChanged+=(_,_)=>{
             bar.Clear();status.Text="";UpdateInstallMode();Ready();
         };
@@ -281,7 +284,7 @@ partial class LibraryWindow:Form
         bool idle=CanQueue&&discovery==null;
         foreach(var b in inputs)b.Enabled=idle;
         normalInstall.Enabled=gameFolders.Enabled=idle;
-        compressInstall.Enabled=idle;drives.Enabled=idle;menu.Enabled=idle;stop.Enabled=active!=null||discovery!=null;Ready();
+        compressDirect.Enabled=compressInstall.Enabled=idle;drives.Enabled=idle;menu.Enabled=idle;stop.Enabled=active!=null||discovery!=null;Ready();
     }
     const string SupportMessage = "If Nexus has been useful to you, consider buying me a coffee. Your support gives me more time to build new features and test fixes. Thanks for supporting my work!";
 
@@ -391,6 +394,7 @@ partial class LibraryWindow:Form
         removeQueued.Enabled=CanQueue && discovery==null && list.SelectedIndices.Count!=0;
         bar.Visible=active!=null || (queue.Count>0 && bar.Completed);
         if(scanSavings!=null)scanSavings.Enabled=CanQueue&&discovery==null&&keys!=null&&queue.Count>0;
+        if(exportDirect!=null)exportDirect.Enabled=CanQueue && discovery==null && keys!=null && queue.Count>0;
         if(go!=null)go.Enabled=CanQueue && discovery==null && keys!=null && drives.SelectedItem is Volume && queue.Count>0;
     }
 }

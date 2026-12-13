@@ -44,20 +44,37 @@ internal sealed partial class ConnectedSwitchPane
             ShowRows();message.Text="No Direct Play games could be read.";
             MessageBox.Show(this,string.Join("\n",failures),"Direct Play results");return;
         }
+        bool beta = directCompression.Checked;
+        if(beta && MessageBox.Show(this, DirectPlayCompression.Help, DirectPlayCompression.Label,
+            MessageBoxButtons.OKCancel, MessageBoxIcon.Information)!=DialogResult.OK)return;
+        var stage = new Progress<string>(s => message.Text = s);
         var root=await link.Browse([]);
         var folders=root.Any(f=>f.Folder&&f.Name.Equals("Games",StringComparison.OrdinalIgnoreCase))?
             await link.Browse(["Games"]):new List<RemoteFile>();
+        int familyCount=selected.Select(p=>p.FamilyId).Distinct().Count();
         int nextFile=1;
         foreach(var group in selected.GroupBy(p=>p.FamilyId)){
             int fileIndex=nextFile;
-            nextFile+=group.Count();
+            nextFile+=beta ? 1 : group.Count();
             string title=GameFolderWriter.SuggestedName(group);
             try{
                 string family=group.Key.ToString("X16"),suffix=" ["+family+"]";
                 var matches=folders.Where(f=>f.Folder&&f.Name.EndsWith(suffix,StringComparison.OrdinalIgnoreCase)).ToList();
                 if(matches.Count>1)throw new IOException("More than one Direct Play folder matches this game.");
                 string folder=matches.Count==1?matches[0].Name:title+suffix;
-                foreach(var part in group){
+                using var job = beta ? new CompressionJob() : null;
+                IReadOnlyList<GameFolderPackage> parts = group.ToArray();
+                if (job != null) {
+                    parts = [await DirectPlayCompression.Prepare(job, parts, keys, keyFile, stage, token)];
+                    if (matches.Count == 1) {
+                        var existing = await link.Browse(["Games", folder]);
+                        var game = parts[0].Games.OrderBy(g=>g.Id).First();
+                        var filename = $"{game.Id:X16} [v{game.Version}].nsp";
+                        if (existing.Any(f => f.Folder || !f.Name.Equals(filename,StringComparison.OrdinalIgnoreCase)))
+                            throw new IOException("This game folder contains other files. Use a fresh destination for the compressed copy.");
+                    }
+                }
+                foreach(var part in parts){
                     var game=part.Games.OrderBy(g=>g.Id).First();
                     var compressed=Path.GetExtension(part.SourcePath).ToLowerInvariant() is ".nsz" or ".xcz";
                     message.Text=(compressed?"Converting on this PC · ":"Checking on this PC · ")+title;
@@ -73,7 +90,7 @@ internal sealed partial class ConnectedSwitchPane
                     });
                     try{
                         await link.SendDirect(folder,family,outputName,package.Content,package.Digest,progress,token,
-                            ()=>message.Text="Checking the existing file on Switch USB · "+title,fileIndex++,selected.Count);
+                            ()=>message.Text="Checking the existing file on Switch USB · "+title,fileIndex++,beta ? familyCount : selected.Count);
                     }finally{active=false;uploadBar.Visible=false;}
                 }
                 message.Text="Adding "+title+" to HOMEâ€¦";await link.LinkDirect(family,folder,token);

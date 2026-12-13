@@ -8,6 +8,8 @@ internal sealed class GameFolder
     public required string Name { get; init; }
     public required ulong TitleId { get; init; }
     public required uint Version { get; init; }
+    /// <summary>The version the game shows, such as 1.0.2, from its control data. Null if it shows none.</summary>
+    public string? DisplayVersion { get; init; }
     public required long Bytes { get; init; }
     public byte[]? Icon { get; init; }
 
@@ -47,7 +49,11 @@ internal sealed class GameFolder
 
         // Counted as building it goes through it, links to folders and all, a link back to a folder it's in said as building it says it.
         long bytes = Parts(folder).Sum(RomFsBuilder.FolderBytes);
-        return new GameFolder { Path = folder, Name = name, TitleId = titleId, Version = version, Bytes = bytes, Icon = IconIn(control) };
+        return new GameFolder
+        {
+            Path = folder, Name = name, TitleId = titleId, Version = version, Bytes = bytes, Icon = IconIn(control),
+            DisplayVersion = Nacp.DisplayVersion(nacp) is { Length: > 0 } shown ? shown : null,
+        };
     }
 
     /// <summary>The folders that go into the NSP.</summary>
@@ -89,7 +95,7 @@ internal sealed class GameFolder
         chosen.TitleVersion = Version;
         string directory = chosen.NspDirSet ? chosen.NspDir : System.IO.Path.GetDirectoryName(Path)!;
         // Beside the folder, where the game it was extracted from may well be, under this very name.
-        chosen.OutputPath = LocalNames.FreePath(System.IO.Path.Combine(directory, FileNames.ForGame(Name, TitleId, Version, 0, chosen.Compress, chosen.Name)));
+        chosen.OutputPath = LocalNames.FreePath(System.IO.Path.Combine(directory, FileNames.ForGame(Name, TitleId, Version, 0, chosen.Compress, chosen.Name, DisplayVersion)));
         return chosen;
     }
 

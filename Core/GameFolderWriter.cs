@@ -22,7 +22,8 @@ public sealed class GameFolderCopyResult
 public sealed class GameFolderWriter(string root, Func<string, GameFolderPackage> inspect,
     CancellationToken token, Action? checkVolume = null,
     Func<string,Stream,CancellationToken,GameFolderPreparation?>? prepare = null,
-    Func<string,Stream,CancellationToken,Action<long,long>,GameFolderIndexFiles>? index = null)
+    Func<string,Stream,CancellationToken,Action<long,long>,GameFolderIndexFiles>? index = null,
+    bool singleCompressedCopy = false)
 {
     const int MaxPackages = 256, MaxPathBytes = 255, BufferSize = 1024 * 1024;
     static readonly StringComparer Names = StringComparer.OrdinalIgnoreCase;
@@ -371,6 +372,8 @@ public sealed class GameFolderWriter(string root, Func<string, GameFolderPackage
                 }
             }
         }
+        if (singleCompressedCopy && folder.Files.Count > 0 && !(reuse && folder.Files.Count == 1))
+            throw new IOException("The game folder already contains other packages. Choose a fresh destination for the compressed copy.");
         void CheckFreeSpace()
         {
             if (drive.AvailableFreeSpace < length) throw new IOException($"The USB drive needs {length/1073741824d:0.##} GiB free for this package.");

@@ -1,6 +1,6 @@
-Nexus Compression Host uses hacBrewPackLZ 1.5.4.
+Nexus Compression Host uses hacBrewPackLZ 1.5.7.
 https://gitlab.com/ismaellozanoperezserrano/hacbrewpacklz
-Commit c7ce8f833d9901c30645b94afaca4dd8c08be845
+Commit 694868b4e048dff84884ee9746e44d0d8392c41f
 
 The upstream source and GPL version 2 license are in upstream.
 NexusCompressionHost.cs is the offline entry point. It passes local packages
