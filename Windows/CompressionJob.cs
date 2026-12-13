@@ -38,6 +38,39 @@ internal sealed class CompressionJob : IDisposable
         try { Directory.Delete(folder,true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
+    internal Package OpenDirectInput(GameFolderPackage game, KeySet keys, IProgress<string> status, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        string path = game.SourcePath;
+        string extension = Path.GetExtension(path).ToLowerInvariant();
+        if (extension is not (".nsz" or ".xcz"))
+            return Packages.Inspect(path, keys, token);
+
+        string target = extension == ".nsz" ? ".nsp" : ".xci";
+        string stage = $"Converting {extension[1..].ToUpperInvariant()} to {target[1..].ToUpperInvariant()} · {Path.GetFileName(path)}";
+        status.Report(stage);
+        using var source = File.OpenRead(path);
+        if (game.SourceLength != source.Length || game.LastWriteUtc != File.GetLastWriteTimeUtc(path))
+            throw new IOException("The selected package changed. Add it again.");
+        var plan = GameFolderPreparation.Open(path, source, keys, token);
+        if (plan == null || plan.OutputExtension != target)
+            throw new InvalidDataException("The package could not be prepared for Direct Play compression.");
+        string directory = Directory.CreateDirectory(Path.Combine(folder, Guid.NewGuid().ToString("N"))).FullName;
+        string expanded = Path.Combine(directory, Path.ChangeExtension(Path.GetFileName(path), target));
+        using (var output = new FileStream(expanded, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1024 * 1024)) {
+            var clock = Stopwatch.StartNew();
+            plan.Write(source, output, token, bytes => {
+                if (clock.ElapsedMilliseconds < 250) return;
+                clock.Restart();
+                status.Report($"{stage} · {(double)bytes / plan.Length:P0}");
+            });
+            output.Flush();
+            status.Report("Checking the converted " + target[1..].ToUpperInvariant());
+            plan.VerifyWritten(output, token);
+        }
+        return Packages.Inspect(expanded, keys, token);
+    }
+
     internal async Task<List<Package>> Convert(IReadOnlyList<Package> inputs, string keyPath, IProgress<string> progress, CancellationToken token,IProgress<CompressionUpdate>? meter=null)
     {
         var locks=new List<FileStream>();

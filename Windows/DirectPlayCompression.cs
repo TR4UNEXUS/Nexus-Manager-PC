@@ -6,7 +6,7 @@ namespace Nexus.Desktop;
 internal static class DirectPlayCompression
 {
     internal const string Label = "Compress for Direct Play (beta)";
-    internal const string Help = "Choose the base game with any matching update and DLC. Manager builds and checks one smaller playable NSP on this PC. Keep the originals for future updates. Use a fresh game folder for the compressed copy.";
+    internal const string Help = "Choose the base game with any matching update and DLC. Manager converts NSZ to NSP and XCZ to XCI first, then compresses and checks one playable NSP on this PC. Keep the originals for future updates. Use a fresh game folder for the compressed copy.";
     internal const string Changes = "Direct Play can now make a smaller, playable NSP before copying to USB or uploading over Wi-Fi. Turn on Compress for Direct Play (beta) to try it. You can also save the copy to a network share mounted on your PC and link its folder from the SMB / NFS Explorer.";
 
     sealed class CompressionProgress(string game, IProgress<string> status) : IProgress<CompressionUpdate>
@@ -18,7 +18,7 @@ internal static class DirectPlayCompression
     internal static async Task<GameFolderPackage> Prepare(CompressionJob job, IReadOnlyList<GameFolderPackage> family,
         KeySet keys, string keyFile, IProgress<string> status, CancellationToken token)
     {
-        var inputs = await Task.Run(() => family.Select(p => Packages.Inspect(p.SourcePath, keys, token)).ToList(), token);
+        var inputs = await Task.Run(() => family.Select(p => job.OpenDirectInput(p, keys, status, token)).ToList(), token);
         var outputs = await job.Convert(inputs, keyFile, status, token,
             new CompressionProgress(GameFolderWriter.SuggestedName(family), status));
         if (outputs.Count != 1)

@@ -18,6 +18,20 @@ internal static class DirectCompressionChecks
         var writer = new GameFolderWriter(drive, Read, token, singleCompressedCopy: true);
         var before = SHA256.HashData(File.ReadAllBytes(source));
         try {
+            string extension = Path.GetExtension(source).ToLowerInvariant();
+            string? intermediate = null;
+            using (var conversion = new CompressionJob()) {
+                var input = conversion.OpenDirectInput(original, keys, stage, token);
+                string wanted = extension switch { ".xcz" => ".xci", ".nsz" => ".nsp", _ => extension };
+                if (Path.GetExtension(input.Path) != wanted || input.Files.Any(n => n.Part.StoredSize > 0))
+                    throw new Exception("The compressor was given the wrong input format.");
+                if (extension != wanted) {
+                    intermediate = input.Path;
+                    if (intermediate == original.SourcePath || !File.Exists(intermediate))
+                        throw new Exception("Missing expanded input.");
+                } else if (input.Path != original.SourcePath) throw new Exception("Unexpected extra copy.");
+            }
+            if (intermediate != null && File.Exists(intermediate)) throw new Exception("Expanded input left behind.");
             var result = new GameFolderCopyResult();
             string? temporary = null;
             await DirectPlayCompression.CopyFamilies([original], keys, keyFile, stage, token, result, async game => {
