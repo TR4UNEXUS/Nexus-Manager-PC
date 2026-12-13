@@ -97,6 +97,11 @@ public sealed record ConsoleLibrary(string Session,List<ConsoleLibraryRow> Rows,
                 if(reason.StartsWith(mod,StringComparison.Ordinal)&&SharedUsb.Title(reason[mod.Length..])){
                     result.RegisteredMods.Add(reason[mod.Length..]);continue;
                 }
+                // Switch Manager reports missing links with the same prefix as an actual path.
+                const string incompleteSource="Direct Play source list incomplete for ";
+                if(reason.StartsWith(incompleteSource,StringComparison.Ordinal)&&Hex(reason[incompleteSource.Length..],16)){
+                    result.Notices.Add(reason);continue;
+                }
                 if(reason.StartsWith(source,StringComparison.Ordinal)){
                     var fields=reason[source.Length..].Split(' ',2);
                     if(fields.Length!=2 || !SharedUsb.Title(fields[0]) || !fields[1].StartsWith("/Games/",StringComparison.Ordinal) ||
@@ -179,7 +184,7 @@ public sealed record ConsoleLibrary(string Session,List<ConsoleLibraryRow> Rows,
             if(SHA256.HashData(data).AsSpan().SequenceEqual(header.AsSpan(24))) best=(serial,data);
         }
         if(best.Serial==0)throw new InvalidDataException("No complete Switch library map was found on this drive. Open Switch Manager once with the drive attached.");
-        var lines=new UTF8Encoding(false,true).GetString(best.Data).Split('\n',StringSplitOptions.RemoveEmptyEntries);
+        var lines=SwitchLibraryText.DecodeMap(best.Data).Split('\n',StringSplitOptions.RemoveEmptyEntries);
         if(lines.Length==0||lines[0]!="NXUSB1")throw new InvalidDataException("Unsupported USB library map.");
         var rows=new List<ConsoleLibraryRow>();
         foreach(var line in lines.Skip(1)){

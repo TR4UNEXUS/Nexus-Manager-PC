@@ -81,7 +81,7 @@ internal sealed class SwitchFtp : ISwitchConnection
             if(output.Length+count>ConsoleLibrary.Limit)throw new InvalidDataException("Switch library is too large.");
             output.Write(buffer,0,count);
         }
-        return new UTF8Encoding(false,true).GetString(output.ToArray());
+        return SwitchLibraryText.DecodeFile(file,output.ToArray());
     }
     public async Task<List<RemoteFile>> Browse(string[] path){
         var r=Command(SwitchFolders.Browser,path,WebRequestMethods.Ftp.ListDirectoryDetails);

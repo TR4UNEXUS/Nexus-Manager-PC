@@ -43,7 +43,7 @@ internal sealed class Cable : ISwitchConnection
         try{
             await Call("get",SwitchFolders.Library,SwitchFolders.Part(file),local);
             if(new FileInfo(local).Length>ConsoleLibrary.Limit)throw new IOException("Switch library exceeds the supported size.");
-            return await File.ReadAllTextAsync(local,Encoding.UTF8);
+            return SwitchLibraryText.DecodeFile(file, await File.ReadAllBytesAsync(local));
         }finally{File.Delete(local);temp.Delete();}
     }
     public async Task<List<RemoteFile>> Browse(string[] path)

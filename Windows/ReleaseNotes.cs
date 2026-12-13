@@ -15,7 +15,7 @@ internal static class ReleaseNotes
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
         shown = true;
-        const string changes = DirectPlayCompression.Changes;
+        const string changes = Nexus.Pc.ReleaseSummary.Changes;
         MessageBox.Show(owner, changes, $"What’s new in Nexus Manager for PC {Version}", MessageBoxButtons.OK,
             MessageBoxIcon.Information);
         try {

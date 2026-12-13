@@ -83,7 +83,10 @@ internal sealed partial class PairedSwitch(WifiSwitch device,string token) : ISw
             if(!status.StartsWith("DATA ",StringComparison.Ordinal)||!int.TryParse(status.AsSpan(5),out int length)||length<0||length>ConsoleLibrary.Limit)
                 throw new IOException("The Switch library is unavailable. Keep Manager open and reconnect.");
             var data=new byte[length];using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromSeconds(30));
-            await tls.ReadExactlyAsync(data,limit.Token);return new UTF8Encoding(false,true).GetString(data);
+            await tls.ReadExactlyAsync(data,limit.Token);
+            if(op=="LIB")return SwitchLibraryText.DecodeFile(path,data);
+            try{return new UTF8Encoding(false,true).GetString(data);}
+            catch(DecoderFallbackException){throw new InvalidDataException("The Switch sent unreadable text. Refresh the list.");}
         },cancel);
     }
     internal Task<string> ListModFolders(CancellationToken token)=>Data("MODLIST","",token);

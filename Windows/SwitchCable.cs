@@ -76,7 +76,7 @@ internal sealed class SwitchCable : ISwitchConnection
             Copy(file,shell.NameSpace(temp.FullName).Self);
             var output=new FileInfo(Path.Combine(temp.FullName,name));
             if(output.Length>ConsoleLibrary.Limit)throw new InvalidDataException("Switch library is too large.");
-            return File.ReadAllText(output.FullName);
+            return SwitchLibraryText.DecodeFile(name, File.ReadAllBytes(output.FullName));
         }finally{temp.Delete(true);}
     });
     public Task<List<RemoteFile>> Browse(string[] path)=>Run<List<RemoteFile>>(shell=>{

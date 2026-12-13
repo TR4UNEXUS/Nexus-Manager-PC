@@ -25,6 +25,12 @@ Open the installer, then start **Nexus Manager for PC** from the Windows Start m
 
 The original PC install and sync workflow requires **Nexus HATS NX1** and **Switch Nexus Manager 0.2.33** or later. Use Switch Manager **0.2.40 or later** for compressed game replacements. For the game-folder workflow below, use **Nexus HATS NX2**, **Nexus Manager for PC 0.1.19** and **Switch Manager 0.2.54** or later.
 
+## Changes in 0.1.48
+
+- Fixed a crash when connecting to a paired Switch with older punctuation in game or homebrew names.
+- Kept accented letters, Japanese text and emoji visible when a name mixes different kinds of text.
+- A missing Direct Play file list or unreadable artwork no longer prevents the rest of the library from opening.
+
 ## Changes in 0.1.47
 
 - Direct Play can now compress a game on your computer before copying it to USB or sending it to a paired Switch over Wi-Fi. Turn on **Compress for Direct Play (beta)** to try it.

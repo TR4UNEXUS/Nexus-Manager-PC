@@ -5,8 +5,47 @@ using Nexus.Pc;
 
 static class ConnectedLibraryTests
 {
+    static void CheckLegacyNames(string session, string title)
+    {
+        string header = $"NXREMOTE1\t{session}\nnotice\t";
+        string game = $"\ngame\tgame:2:{title}\tCafé™ ";
+        int padding = 1272 - Encoding.UTF8.GetByteCount(header + game);
+        byte[] data = [
+            .. Encoding.UTF8.GetBytes(header + new string('a', padding) + game), 0x96,
+            .. Encoding.UTF8.GetBytes($" 東京 🎮\t2\t4000\r\nticket\tticket:{session}\tIt"), 0x92,
+            .. Encoding.UTF8.GetBytes($"s mine\tused\t0\nnotice\tRegistered on HOME: {title} Démo"), 0x99,
+            .. "\nport\t-\tBad path\t0\t/switch/bad"u8, 0x96,
+            .. ".nro\nport\t-\tApp "u8, 0x96, .. " Test\t0\t/switch/App/Test.nro\nnotice\tNRO removal options: 22\n"u8
+        ];
+        try {
+            new UTF8Encoding(false, true).GetString(data);
+            throw new Exception("Expected the original decoder to reject byte 0x96 at offset 1272.");
+        } catch (DecoderFallbackException e) when (e.Index == 1272 && e.BytesUnknown is [0x96]) { }
+        var library = ConsoleLibrary.Parse(SwitchLibraryText.DecodeFile("library.tsv", data));
+        if (library.Rows.Count != 5 || library.Rows[0].Name != "Café™ – 東京 🎮" ||
+            library.Rows[1].Name != "It’s mine" || library.Rows[2].Name != "Démo™" ||
+            library.Rows[3].CanRequest || library.Rows[4].Name != "App – Test" ||
+            library.Rows[4].Key != "nro:1:file" || library.Session != session ||
+            library.Rows[0].Key != $"game:2:{title}") throw new Exception("Mixed-encoding library lost names or action identities.");
+        foreach (var file in new[] { "icons-0000.tsv", "mods.tsv", "library.tsv" }) {
+            byte[] broken = [.. "NXREMOTE1\t"u8, 0x96, .. "\n"u8];
+            try { SwitchLibraryText.DecodeFile(file, broken); throw new Exception("Invalid identifier was repaired."); }
+            catch (InvalidDataException) { }
+        }
+        string prefix = $"NXREMOTE1\t{session}\nnotice\tDirect Play source list incomplete for {title}\n";
+        byte[] mixedPaths = [
+            .. Encoding.UTF8.GetBytes(prefix + $"notice\tDirect Play source {title} /Games/Bad"), 0x96,
+            .. Encoding.UTF8.GetBytes($"/base.nsp\nnotice\tDirect Play source {title} /Games/世界/base.xci\n")
+        ];
+        var paths = ConsoleLibrary.Parse(SwitchLibraryText.DecodeFile("library.tsv", mixedPaths));
+        if (paths.Notices.Count != 2 || paths.LinkedFiles[title].Single() != "/Games/世界/base.xci")
+            throw new Exception("A missing Direct Play path hid the library or was silently renamed.");
+        Console.WriteLine("Recovered byte 96 at offset 1272 and preserved UTF-8, title IDs and removal indices.");
+    }
+
     public static void Run(string root){
         const string session="0123456789abcdef0123456789abcdef",title="0100000000100000";
+        CheckLegacyNames(session,title);
         var sample=$"NXREMOTE1\t{session}\ngame\tgame:2:{title}\tCafé™\t2\t4000\nticket\tticket:{session}\tCafé™\tused\t0\nport\t-\tPort\t0\t/switch/PC Ports/Port/a.nro\n";
         var lib=ConsoleLibrary.Parse(sample);
         var current=ConsoleLibrary.Parse(sample+"notice\tWi-Fi installs to SD card and system memory available\n");
@@ -95,8 +134,9 @@ static class ConnectedLibraryTests
         if(art.Artwork.Count!=2||!art.Artwork.ContainsKey(art.Rows[3].ArtworkKey)||art.Notices.Count!=0)throw new Exception("Artwork identity mismatch.");
         try{art.ReadArtworkPage("NXICONS1\told\n",keys);throw new Exception("Stale artwork accepted.");}catch(InvalidDataException){}
         var drive=Path.Combine(root,"snapshots");Directory.CreateDirectory(Path.Combine(drive,"nexus"));
-        void Slot(char slot,ulong serial,string name,bool tear){
+        void Slot(char slot,ulong serial,string name,bool tear, bool legacy=false){
             var data=Encoding.UTF8.GetBytes($"NXUSB1\ntitle\t{title}\t{title}\t128\t0\t4000\t{name}\n");
+            if(legacy)data[^2]=0x96;
             var header=new byte[56];"NXMAP001"u8.CopyTo(header);BinaryPrimitives.WriteUInt64LittleEndian(header.AsSpan(8),serial);BinaryPrimitives.WriteUInt64LittleEndian(header.AsSpan(16),(ulong)data.Length);SHA256.HashData(data).CopyTo(header,24);
             if(tear)data[^1]^=1;
             File.WriteAllBytes(Path.Combine(drive,"nexus",$"library-{slot}.map"),[..header,..data]);
@@ -104,6 +144,7 @@ static class ConnectedLibraryTests
         Slot('a',8,"Old",false);Slot('b',9,"New",true);
         if(ConsoleLibrary.MountedMap(drive).Single().Name!="Old")throw new Exception("Torn map displaced a good copy.");
         Slot('b',9,"New",false);if(ConsoleLibrary.MountedMap(drive).Single().Name!="New")throw new Exception("New map ignored.");
+        Slot('a',10,"Café -",false,true);if(ConsoleLibrary.MountedMap(drive).Single().Name!="Café –")throw new Exception("Legacy USB title damaged.");
         Console.WriteLine("Connected library, read-only tickets, request identity, UTF-8 and interrupted USB map updates passed.");
     }
 }

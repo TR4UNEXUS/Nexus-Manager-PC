@@ -56,6 +56,11 @@ internal sealed partial class ConnectedSwitchPane
             var devices=await PairedSwitch.Discover(current.Address,cancel);
             var known=devices.FirstOrDefault(d=>d.Fingerprint==current.Fingerprint);
             if(known!=null&&!Busy&&!pauseAutomatic&&catalog==null&&!cancel.IsCancellationRequested&&current==trust)await OpenPaired(known,current,cancel);
+        }catch(InvalidDataException ex){
+            if(!cancel.IsCancellationRequested&&!Busy && current==trust && catalog==null){
+                message.Text=ex.Message;
+                nextDiscovery=DateTime.UtcNow.AddSeconds(15);
+            }
         }catch(Exception ex)when(ex is IOException or System.Net.Sockets.SocketException or OperationCanceledException or System.Security.Authentication.AuthenticationException or UnauthorizedAccessException or System.Net.NetworkInformation.NetworkInformationException){
             if(!cancel.IsCancellationRequested&&!Busy){if(connection is PairedSwitch)Reset();message.Text=ex.Message;}
         }finally{searching=false;}
