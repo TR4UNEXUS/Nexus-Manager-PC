@@ -2,13 +2,16 @@ using System.Text.Json;
 
 namespace Hats.Core;
 
-public sealed record InstallPlan(string[] Replace, string[] Copy, string[] Directories, string[] Preserved, string[] Sysmodules, Dictionary<string, string> AutomaticallyPreserved);
+public sealed record InstallPlan(string[] Replace, string[] Copy, string[] Directories, string[] Preserved, string[] Sysmodules, Dictionary<string, string> AutomaticallyPreserved)
+{
+    public string[] Retire { get; init; } = [];
+}
 
 public static class InstallPolicy
 {
     public static string[] LoadPreserved(string config)
     {
-        var paths = new HashSet<string>(Catalog.Current.Defaults.Concat(NexusProtection.MandatoryPaths), StringComparer.OrdinalIgnoreCase);
+        var paths = new HashSet<string>(Catalog.Current.Defaults.Concat(NexusProtection.BundledSnapshot().PreservePaths), StringComparer.OrdinalIgnoreCase);
         if (File.Exists(config))
         {
             using var json = JsonDocument.Parse(File.ReadAllText(config));
@@ -41,7 +44,7 @@ public static class InstallPolicy
             product.ValueKind != JsonValueKind.String || product.GetString() != "Nexus HATS")
             throw new InvalidDataException("The selected ZIP does not identify itself as a Nexus HATS pack.");
 
-        var protectedPaths = new HashSet<string>(Catalog.Current.Defaults.Concat(NexusProtection.MandatoryPaths).Select(Paths.Key));
+        var protectedPaths = new HashSet<string>(Catalog.Current.Defaults.Concat(NexusProtection.BundledSnapshot().PreservePaths).Select(Paths.Key));
         foreach (var path in preserve ?? []) { Paths.ValidateRelative(path); protectedPaths.Add(Paths.Key(path)); }
         var replace = new List<string>();
         var copies = new List<string>();
@@ -69,7 +72,8 @@ public static class InstallPolicy
                     if (File.Exists(target)) throw new IOException($"Pack directory conflicts with a file on the card: {relative}");
                     if (key.StartsWith("atmosphere/contents/", StringComparison.Ordinal) && key.Count(c => c == '/') == 2)
                     {
-                        if (SysmoduleIdentity.IsModule(item, Path.GetFileName(key))) modules.Add(Path.GetFileName(key));
+                        if (SysmoduleIdentity.IsModule(item, Path.GetFileName(key)) ||
+                            (NexusUpgrade.PackService(Path.GetFileName(key)) && File.Exists(Paths.Checked(source, relative + "/exefs.nsp")))) modules.Add(Path.GetFileName(key));
                         else if (Directory.Exists(target))
                         {
                             skipped.Add(relative, "existing game content or mods");
@@ -89,6 +93,11 @@ public static class InstallPolicy
                 {
                     if (Directory.Exists(target) || protectedPaths.Any(p => Paths.Under(p, key)))
                         throw new IOException($"Pack file conflicts with a directory or protected path: {relative}");
+                    if (File.Exists(target) && NexusUpgrade.KeepExisting(key))
+                    {
+                        skipped.Add(relative, "personal settings");
+                        continue;
+                    }
                     if (File.Exists(target)) replace.Add(relative);
                     copies.Add(relative);
                 }
@@ -103,6 +112,9 @@ public static class InstallPolicy
             if (File.Exists(Paths.Checked(source, required)) && !scheduled.Contains(required))
                 throw new InvalidDataException($"A protection setting blocks a firmware file this pack needs: {required}. Review your protected paths before updating.");
         }
-        return new(replace.ToArray(), copies.ToArray(), directories.ToArray(), protectedPaths.Order().ToArray(), modules.ToArray(), skipped);
+        NexusUpgrade.CheckRequired(identity.RootElement, source, scheduled);
+        var retired = NexusUpgrade.Retired(source, sd, protectedPaths).ToArray();
+        replace.AddRange(retired);
+        return new InstallPlan(replace.ToArray(), copies.ToArray(), directories.ToArray(), protectedPaths.Order().ToArray(), modules.ToArray(), skipped) { Retire = retired };
     }
 }

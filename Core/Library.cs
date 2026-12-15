@@ -22,14 +22,32 @@ public record Family(ulong Id,string Name,List<Member> Members,long Bytes,bool C
 {
     public CompressionState Compression { get; init; }
     public string? DirectFolder { get; init; }
+    internal HashSet<string>? DirectPackages { get; init; }
     public byte[]? Icon {get;init;}
 }
 public record Inventory(List<Family> Games,int Unidentified,Dictionary<string,long> Files)
 {
     public string? DeletionBlocker {get;init;}
     public HashSet<string> LinkedIds {get;init;}=[];
+    internal Dictionary<string,string> LinkedPackages {get;init;}=[];
+
+    // Only coalesce display rows. Keep the ownership scan intact for deletion,
+    // recovery and import. A title ID alone cannot distinguish an installed copy.
+    public void IncludeGameFolders(List<Family> folders)
+    {
+        var byId=folders.Where(f=>f.DirectPackages is {Count:>0}).ToLookup(f=>f.Id);
+        Games.RemoveAll(game=>game.DirectFolder==null && game.Complete && game.Members.Count>0 &&
+            byId[game.Id].Any(folder=>game.Members.All(member=>
+                LinkedPackages.TryGetValue(member.MetaId,out var source) &&
+                folder.DirectPackages!.Contains(source) &&
+                folder.Members.Any(m=>m.Metadata.Game.Id==member.Metadata.Game.Id &&
+                    m.Metadata.Game.Version==member.Metadata.Game.Version && m.Metadata.Type==member.Metadata.Type) &&
+                member.Metadata.InstalledContent.All(r=>LinkedPackages.TryGetValue(r.Id,out var file) &&
+                    folder.DirectPackages.Contains(file)))));
+        Games.AddRange(folders);
+    }
     public string? DeletionWarning => DeletionBlocker is null ? null :
-        "Manager could not check which games share files. Check this file and refresh the USB library.\n\n"+DeletionBlocker;
+        "Deletion paused to protect shared files. Manager could not verify the file below. It may belong to a different game. Check it against your original copy, then refresh the USB library.\n\n"+DeletionBlocker;
 }
 public record DeleteResult(int Files,long Bytes,int Shared,string Receipt);
 
@@ -90,6 +108,7 @@ public static class Library
         string? blocker=null;
         var damagedPayloads=new Dictionary<string,(byte ExpectedType,string Detail)>();
         var linkedIds=new HashSet<string>();
+        var linkedPackages=new Dictionary<string,string>();
         string Describe(string path,string reason)=>Path.GetRelativePath(root,path)+" — "+reason;
         var compressedContent=new HashSet<string>();
         if(!System.IO.Directory.Exists(registered))return new([],0,files);
@@ -111,7 +130,7 @@ public static class Library
                     using var input=File.OpenRead(path);
                     using var storage=OpenArchive(root,input,id,out long size,out var package);
                     using var backing=package;
-                    if(package!=null){linkedIds.Add(id);files[id]=size;}
+                    if(package!=null){linkedIds.Add(id);linkedPackages.Add(id,package.Name);files[id]=size;}
                     var nca=new Nca(keys,storage);
                     expectedType=nca.Header.ContentType switch{
                         NcaContentType.Program=>1,NcaContentType.Data=>2,NcaContentType.Control=>3,_=>0
@@ -190,7 +209,7 @@ public static class Library
                 {Compression=state,Icon=artwork.Select(c=>c.Icon).FirstOrDefault(icon=>icon!=null)});
         }
         if(readControls)CompressedReplacement.IdentifyPreviousCopies(root,games,token);
-        return new(games.OrderBy(g=>g.Name,StringComparer.CurrentCultureIgnoreCase).ToList(),unknown,files){DeletionBlocker=blocker,LinkedIds=linkedIds};
+        return new(games.OrderBy(g=>g.Name,StringComparer.CurrentCultureIgnoreCase).ToList(),unknown,files){DeletionBlocker=blocker,LinkedIds=linkedIds,LinkedPackages=linkedPackages};
     }
 
     // Little-endian, versioned receipt. Paths and commands are never accepted from the drive.

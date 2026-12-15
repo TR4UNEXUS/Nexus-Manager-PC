@@ -19,6 +19,7 @@ Directory.CreateDirectory(root);
 try {
     ConnectedLibraryTests.Run(root);
     GameFolderWriterTests.Run(root);
+    DirectFolderRowsTests.Run(root);
     if(args is ["direct-play-fixture",var syntheticFixture,var driveRoot]) {
         GameFolderMetadataTests.CopyEditedFixture(root,syntheticFixture,driveRoot);
         const string fixtureFamily="0100000000023000", foreign="0100000000034000";
@@ -146,6 +147,15 @@ try {
     Assert(handoff.AsSpan(0,4).SequenceEqual("NCP1"u8) && handoff.AsSpan(16,16).SequenceEqual(rights),"Handoff header");
     Assert(handoff.AsSpan(96).SequenceEqual(input.ToArray()) && handoff.AsSpan(64,32).SequenceEqual(SHA256.HashData(handoff[..64].Concat(handoff[96..]).ToArray())),"Handoff integrity");
     Reject(()=>Packages.Ticket(new("t",0,tik.Length),new("c",tik.Length,cert.Length),input,new string('0',32)));
+    var conflictRoot=Directory.CreateDirectory(Path.Combine(root,"ticket-conflict")).FullName;
+    var savedFile=Path.Combine(Directory.CreateDirectory(Path.Combine(conflictRoot,"nexus","pc-import","v1","tickets")).FullName,rid+".bin");
+    var saved=handoff.ToArray();saved[^1]^=1;File.WriteAllBytes(savedFile,saved);
+    File.WriteAllBytes(path,bytes);
+    try{
+        Installer.Write(conflictRoot,[pkg with {Tickets=[new Permission(rid,handoff)]}],new Watch(),default);
+        throw new Exception("Accepted a conflicting ticket bundle");
+    }catch(InvalidDataException e) when(e.Message.Contains("different ticket or certificate")){}
+    Assert(File.ReadAllBytes(savedFile).SequenceEqual(saved)&&!File.Exists(Path.Combine(conflictRoot,Installer.RelativeContentPath(id))),"Conflict changed existing data");
     Console.WriteLine("Passed interruption, source/destination corruption, file reuse and ticket framing tests.");
     if(args.Length>=2) {
         // Keep unrelated fault-injection content outside the fixture library.

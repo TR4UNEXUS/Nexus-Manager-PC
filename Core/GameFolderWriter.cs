@@ -251,7 +251,8 @@ public sealed class GameFolderWriter(string root, Func<string, GameFolderPackage
                 }).ToList();
             games.Add(new Family(folder.Family!.Value,art.Select(p=>p.Title).FirstOrDefault(t=>!string.IsNullOrEmpty(t))
                 ??Path.GetFileName(folder.Path),members,folder.Files.Sum(f=>new FileInfo(f).Length),true) {
-                    DirectFolder=folder.Path,Icon=art.Select(p=>p.Control?.Icon).FirstOrDefault(i=>i!=null)
+                    DirectFolder=folder.Path,Icon=art.Select(p=>p.Control?.Icon).FirstOrDefault(i=>i!=null),
+                    DirectPackages=folder.Files.Select(Path.GetFullPath).ToHashSet(OperatingSystem.IsWindows()?StringComparer.OrdinalIgnoreCase:StringComparer.Ordinal)
                 });
         }
         return games;

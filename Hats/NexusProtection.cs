@@ -6,7 +6,7 @@ namespace Hats.Core;
 public static class NexusProtection
 {
     public static readonly string[] MandatoryPaths = [
-        "Nintendo", "emuMMC", "backup", "backups", "atmosphere/usb_content", "atmosphere/usb_badges",
+        "Nintendo", "emuMMC", "sdbackup", "config/nx-fancontrol", "atmosphere/config/usb_slot_preferences.bin", "saltysd/exceptions.txt", "saltysd/plugins", "backup", "backups", "atmosphere/usb_content", "atmosphere/usb_badges",
         "atmosphere/usb_content-repair.pending", "config/nexusmanager", "config/nexus-manager",
         "atmosphere/automatic_backups", "atmosphere/crash_reports", "atmosphere/erpt_reports",
         "atmosphere/fatal_reports", "atmosphere/dumps", "atmosphere/logs",

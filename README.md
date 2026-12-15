@@ -4,6 +4,14 @@ Manage a Nexus USB game drive on Windows, macOS or Linux. Browse installed games
 
 [Download the Windows installer](https://github.com/TR4UNEXUS/Nexus-Manager-PC/releases/latest/download/Nexus-Manager-PC-win-x64-Setup.exe)
 
+## Changes in 0.1.49
+
+- All five NX5 editions now update their bundled services, including RoomCircuit and the network reader. CardsNX updates with its matching pack.
+- The installer checks for missing boot files before it changes the card. It backs up recognised old pack files that are no longer needed.
+- USB game links, excluded games and ports, emuMMC and saved fan settings stay in place.
+- A linked Direct Play game appears once in the library. Separate installations stay visible.
+- Clearer messages explain ticket conflicts and why shared files need protection during deletion.
+
 ## Linux and macOS
 
 The Linux and Mac editions share the same Nexus desktop interface. Choose the macOS **Apple Silicon** installer for an M-series Mac, or **Intel** for an Intel Mac. Linux installers are available as Debian packages for **amd64** and **arm64**. Each installer includes the .NET runtime and the offline compression engine.

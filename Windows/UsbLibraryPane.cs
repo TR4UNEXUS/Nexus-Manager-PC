@@ -288,7 +288,7 @@ sealed class UsbLibraryPane : UserControl
                 target.Check();Library.RecoverInstallIfNeeded(target.Root,target.Check);var keyset=RememberedKeys.Current.Open(keys);
                 var data=Library.Scan(target.Root,keyset,current.Token);
                 var folders=new GameFolderWriter(target.Root,path=>GameFolderMetadata.Read(path,keyset,current.Token,artwork:true),current.Token,target.Check);
-                data.Games.AddRange(folders.ReadLibrary());
+                data.IncludeGameFolders(folders.ReadLibrary());
                 bool pending=Library.NeedsRecovery(target.Root);target.Check();return (data,pending);
             },current.Token);
             if(IsDisposed||current!=scan||current.IsCancellationRequested)return;
@@ -452,13 +452,14 @@ sealed class UsbLibraryPane : UserControl
         var selected=covers.SelectedItems.Cast<ListViewItem>().Select(i=>(Family)i.Tag!).ToList();
         if(!recovery&&(!remove.Enabled||selected.Count==0))return;
         if(!recovery){
-            string? reason=recover.Visible?"Choose Recover library to finish the interrupted deletion first.":inventory?.DeletionWarning;
+            string? reason=recover.Visible?"Choose Recover library to finish the interrupted deletion first.":null;
             foreach(var game in selected){
                 if(reason!=null)break;
-                if(game.DirectFolder!=null)reason=game.Name+" is a Direct Play folder. Use Switch Manager to unlink it.";
+                if(game.DirectFolder!=null)reason=game.Name+" uses Direct Play. Unlink it in Switch Manager first. This keeps the original files in the Games folder.";
                 else if((game.Id>>56)!=1)reason=game.Name+" uses a title ID that PC deletion does not support.";
                 else if(!game.Complete)reason=game.Name+" needs a file check.\n\n"+game.Members.SelectMany(m=>m.Issues).FirstOrDefault();
             }
+            reason??=inventory?.DeletionWarning;
             if(reason!=null){MessageBox.Show(this,reason,"Delete USB games",MessageBoxButtons.OK,MessageBoxIcon.Information);return;}
         }
         var question=recovery?"Recover the interrupted USB deletion?":

@@ -115,6 +115,12 @@ public sealed class Installer
                 CopyFile(Paths.Checked(source, relative), Paths.Checked(sd, relative));
                 progress?.Invoke(new("Installing", 35 + (i + 1) * 60d / Math.Max(1, plan.Copy.Length), false));
             }
+            foreach (var relative in plan.Retire)
+            {
+                validateTarget?.Invoke();
+                NexusUpgrade.Retire(sd, backup, relative, log);
+                changed.Add(relative);
+            }
             File.WriteAllText(Path.Combine(backup, "INSTALL-COMPLETE.txt"), "HATS installation completed at " + DateTime.UtcNow.ToString("O"));
         }
         catch (Exception failure)

@@ -1,0 +1,92 @@
+// Reviewed Nexus releases. Never use a path from the card as a removal instruction.
+namespace Hats.Core;
+internal static class RetiredFiles
+{
+    internal static readonly (string File, string? Anchor, (long Size, string Digest)[] Versions)[] Known = [
+        ("SaltySD/saltynx_bootstrap.elf", "atmosphere/contents/0000000000534C56/exefs.nsp", [
+            (28680, "053E1D8496B9DDE1A006A867AE89FCDA4329F55B2B5B820104FCAEAFDAC7F6AA"),
+        ]),
+        ("SaltySD/saltynx_bootstrap32.elf", "atmosphere/contents/0000000000534C56/exefs.nsp", [
+            (5704, "AB6840516A70222E81B9B63CB9B5F5B9047817A19AD8DB3CF76C03ADD53D6D54"),
+        ]),
+        ("SaltySD/saltynx_core.elf", "atmosphere/contents/0000000000534C56/exefs.nsp", [
+            (199528, "F9F339410CB50B183992848E8284C360F29A478CA64CB0047F3D3E8192F47D1C"),
+        ]),
+        ("SaltySD/saltynx_core32.elf", "atmosphere/contents/0000000000534C56/exefs.nsp", [
+            (170752, "657B7B9CE6F2351216DF9928ADD850A6ABD3E812576BD9A9965555415EF8D0AF"),
+        ]),
+        ("atmosphere/contents/0000000000534C56/flags/boot2.flag", "atmosphere/contents/0000000000534C56/exefs.nsp", [
+            (0, "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"),
+        ]),
+        ("atmosphere/contents/0000000000534C56/toolbox.json", "atmosphere/contents/0000000000534C56/exefs.nsp", [
+            (110, "C996A7784CCB3C91960B5DE6D522C77D0B61FCF02858B0F51F178F58D471E7B9"),
+        ]),
+        ("atmosphere/contents/00FF0000636C6BFF/flags/boot2.flag", "atmosphere/contents/00FF0000636C6BFF/exefs.nsp", [
+            (0, "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"),
+        ]),
+        ("atmosphere/contents/00FF0000636C6BFF/toolbox.json", "atmosphere/contents/00FF0000636C6BFF/exefs.nsp", [
+            (82, "20F6A720B2D72ADBBF77E79BB54DC8AE51845287FC9CA857C76D4EB4CC2E965F"),
+        ]),
+        ("atmosphere/contents/0100000000001000/exefs.nsp", null, [
+            (2385627, "B52E374E2A9CA33561177E472D36DD3863ACECBBDB474A61074372D705EBF03E"),
+        ]),
+        ("atmosphere/contents/4200000000484D59/exefs.nsp", null, [
+            (1975513, "1BC28129AEFAD04D1AE051494EEAFE4EE64E1B2A3FF6F00DFF3310E5C01B9193"),
+        ]),
+        ("atmosphere/exefs_patches/SaltyNX_Fixes/053ABE9494B5397AE818B3721DE50995.ips", "atmosphere/contents/0000000000534C56/exefs.nsp", [
+            (17, "DD77F50843FE5A921228FB9D31D975C467F9F1338C168493648922B64CB6321C"),
+        ]),
+        ("atmosphere/exefs_patches/SaltyNX_Fixes/10C14AD346AE02E32AA52A9030A3A87B98D89642000000000000000000000000.ips", "atmosphere/contents/0000000000534C56/exefs.nsp", [
+            (17, "7809A613838A2C9060A89167224756AA133345324FEA394EA086F5E8DD842FF4"),
+        ]),
+        ("atmosphere/exefs_patches/SaltyNX_Fixes/66A8EB853DE90A1AF13D19DA575E339B.ips", "atmosphere/contents/0000000000534C56/exefs.nsp", [
+            (17, "08AF99F31B2DA8E2CF8AE0993B895B1636F82CFEAF99717C58FB10B941D475D2"),
+        ]),
+        ("atmosphere/exefs_patches/SaltyNX_Fixes/C4D1BCED9D8C5B813295345B7F9FDF97.ips", "atmosphere/contents/0000000000534C56/exefs.nsp", [
+            (17, "89D50629E951DD4C22801ED7B3EA45C3E56B6F61ECEF4898FBAAF615CE0114C8"),
+        ]),
+        ("atmosphere/exefs_patches/SaltyNX_Fixes/ECF4B91AF1B669ECD92829F25E4B530EE48985FA000000000000000000000000.ips", "atmosphere/contents/0000000000534C56/exefs.nsp", [
+            (17, "A3AC3F5DCDAAB6BCB79A284EB38B7976395CFA64F33B5A6A97016332FF8FB646"),
+        ]),
+        ("atmosphere/exefs_patches/SaltyNX_Fixes/IDs.txt", "atmosphere/contents/0000000000534C56/exefs.nsp", [
+            (639, "BE8230A60691B67AD2D67CDACD56796C936046FFD34A6CFECDEEBA0EBF35D2B5"),
+        ]),
+        ("atmosphere/exosphere.bin", null, [
+            (40820, "749CE1402601EFB48CC37AAD1A439CC2BE2D0D91D863B8D319AE548F1989B9E2"),
+            (40820, "E475D540C2582101BF398950068A66E7E5150ACDE3A1480193EA248979231317"),
+        ]),
+        ("atmosphere/kips/hoc.kip", null, [
+            (416132, "B780D54FBD4ABBA9284BFE12F0E9809F9F3A1112C95064DCD4405E9119AE1886"),
+            (428684, "26992F69F77D4AF15C12D30399A7E4E6FC211EE4BB7769CDDBEB9C97CE30896C"),
+            (428684, "3E1BEFAE4270B50EF4C91822B3D506A950DB7193690AA3464228C5B00389CCF9"),
+            (435740, "1FEE6C9B0558EF9BBCCECBE459B016270427909F0EBEA7B259E88FAF8D4EAE42"),
+            (435740, "EF10EF5F3F7A2A1BFF9D7778CCF8F7AC5FF95F0BF17237E8123FB256385F8F23"),
+        ]),
+        ("bootloader/nexus-standard/hoc.kip", null, [
+            (428684, "26992F69F77D4AF15C12D30399A7E4E6FC211EE4BB7769CDDBEB9C97CE30896C"),
+            (428684, "3E1BEFAE4270B50EF4C91822B3D506A950DB7193690AA3464228C5B00389CCF9"),
+        ]),
+        ("bootloader/nexus-standard/nexus-loader.kip", null, [
+            (223768, "ECD86D1373609EB26375C1DAF81BABC33A4665A6E35FC52DCBA525A66DD40EB3"),
+            (223912, "B30578FB28A2D7EABEA2D58221B1729BBFA2E5C576D16DA861156E412677BEF6"),
+        ]),
+        ("bootloader/nexus-standard/package3", null, [
+            (8388608, "045CBC83A4315E46912DD8BE4EAAA0957E629B461FD6608F3898A5B4C6658A61"),
+            (8388608, "7122AC1A125BD200DB61D8FDC02A17BE18911BFBF895EE28B09EEB123454F64C"),
+        ]),
+        ("switch/.overlays/homenx-music.ovl", null, [
+            (327736, "77264EF9CBDB45BDC52BAF554E1B8A344759413E7B4842592385A006286FDC88"),
+        ]),
+        ("switch/.overlays/horizon-oc-overlay.ovl", null, [
+            (1671228, "D07D406D92D9FD44552B2D56FD97A8CF4215EEE6104513145A44F5985D6EE068"),
+            (1773628, "D30BE1C764E52E7DCDD557428386AC84CC0A0376289FA4D5D4181FFFE19A0F9D"),
+        ]),
+        ("atmosphere/contents/0000000000534C56/exefs.nsp", null, [
+            (153733, "ED1C4E14FD1A79321F30095993C83B360267AD05FE32D28987035812CFBE4C02"),
+        ]),
+        ("atmosphere/contents/00FF0000636C6BFF/exefs.nsp", null, [
+            (179868, "173718722C15DCB269FFF684A05074F2FA95E4595EC16569CD2FC1A30055074D"),
+            (179871, "3FA1F379621E4FDE1CEB8229A4D3F262E14F23DF8D099033BBE7837E6A0321F7"),
+        ]),
+    ];
+}

@@ -189,9 +189,9 @@ internal sealed partial class MainWindow : Window
     {
         var v=Target;var key=KeyFile;status.Text="Reading the USB library…";
         var games=await Task.Run(()=>{
-            v.Check();var k=RememberedKeys.Current.Open(key);var list=Library.Scan(v.Root,k,Token).Games;
+            v.Check();var k=RememberedKeys.Current.Open(key);var inventory=Library.Scan(v.Root,k,Token);
             var folders=new GameFolderWriter(v.Root,p=>GameFolderMetadata.Read(p,k,Token,artwork:true),Token,v.Check);
-            list.AddRange(folders.ReadLibrary());return list.OrderBy(g=>g.Name).ToList();
+            inventory.IncludeGameFolders(folders.ReadLibrary());return inventory.Games.OrderBy(g=>g.Name).ToList();
         });
         library.ItemsSource=games;StartSavings(games,v,key);status.Text=$"{games.Count} games on {v.Root}";
     }

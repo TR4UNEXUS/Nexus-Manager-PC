@@ -107,7 +107,7 @@ public static class Installer
                     if(File.Exists(final))
                     {
                         if(new FileInfo(final).Length!=t.Bundle.Length || !File.ReadAllBytes(final).SequenceEqual(t.Bundle))
-                            throw new InvalidDataException("A different ticket for the same rights ID already exists on this drive. It was preserved.");
+                            throw new InvalidDataException("The USB drive already has a different ticket or certificate for the same rights ID. Manager kept the existing copy. Check the base game, update and DLC packages for conflicting copies. Formatting the SD card will not resolve this conflict.");
                         continue;
                     }
                     using(var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){output.Write(t.Bundle);output.Flush(true);}
