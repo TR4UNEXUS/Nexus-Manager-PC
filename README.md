@@ -4,6 +4,13 @@ Manage a Nexus USB game drive on Windows, macOS or Linux. Browse installed games
 
 [Download the Windows installer](https://github.com/TR4UNEXUS/Nexus-Manager-PC/releases/latest/download/Nexus-Manager-PC-win-x64-Setup.exe)
 
+## Changes in 0.1.53
+
+- In Direct Play, open Browse SMB / NFS and choose Scan on PC. Pick the same server folder on your computer to scan NSP and XCI files.
+- Choose one game or Link all. Manager groups the base game, newest matching update and DLC, then refreshes the library once.
+- The PC handles large checks for rebuilt games and shows progress and speed. The games stay on the server.
+- Update Switch Manager to 0.2.94 and keep both apps open while linking. You can still scan from the Switch if the folder isn’t available on your PC.
+
 ## Changes in 0.1.52
 
 - The HATS Installer now recognises NX5.1 ZIP files and shows the full names of the Xenosphere and CardsNX editions.

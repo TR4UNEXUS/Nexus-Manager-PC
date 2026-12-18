@@ -161,6 +161,7 @@ try {
         // Keep unrelated fault-injection content outside the fixture library.
         drive=Directory.CreateDirectory(Path.Combine(root,"fixture-volume")).FullName;
         var package=Packages.Inspect(args[1],Packages.OpenKeys(args[0]),default);
+        NetworkPcScanTests.Hash();
         InstallQueueTests.Run(root,args[1],Packages.OpenKeys(args[0])).GetAwaiter().GetResult();
         FormatTests.Run(root,args[1],Packages.OpenKeys(args[0]));
         GameFolderWriterTests.RunPrepared(root,args[1],Packages.OpenKeys(args[0]));

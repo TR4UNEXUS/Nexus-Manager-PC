@@ -11,13 +11,29 @@ internal sealed partial class ConnectedSwitchPane
         Exception? failure=null;
         explorer.Shown+=async (_,_)=>{
           try {
+            async Task<Nexus.Pc.NetworkPcScan?> ScanHere(string location){
+                using var picker=new FolderBrowserDialog{Description="Select the same SMB or NFS folder on this PC — "+location,
+                    UseDescriptionForTitle=true,ShowNewFolderButton=false};
+                if(picker.ShowDialog(explorer)!=DialogResult.OK)return null;
+                var folder=picker.SelectedPath;
+                var store=RememberedKeys.Current;
+                var file=store.Restore();
+                if(file==null){
+                    using var choose=new OpenFileDialog{Title="Choose prod.keys to read game details on this PC",Filter="Switch keys|*.keys|All files|*.*"};
+                    if(choose.ShowDialog(explorer)!=DialogResult.OK)return null;
+                    store.Save(choose.FileName);file=store.Store;
+                }
+                var keys=store.Open(file);
+                var progress=new Progress<string>(explorer.SetStatus);
+                return await Task.Run(()=>Nexus.Pc.NetworkPcScan.Read(folder,keys,progress,session.Token),session.Token);
+            }
             var caps=await paired.NetworkCapabilities(session.Token);
             await NetworkExplorer.Run(paired.NetworkRequest,explorer.Choose,
                 question=>Task.FromResult(MessageBox.Show(explorer,question,"Network Direct Play",
                     MessageBoxButtons.OKCancel,MessageBoxIcon.Question)==DialogResult.OK),
                 text=>explorer.SetStatus(text),text=>{ShowNetworkReport(text,explorer);return Task.CompletedTask;},
                 title=>{added=true;directResults.RemoveAll(row=>row.Name==title);directResults.Add((title,"Ready on HOME"));},
-                session.Token,caps.Full,caps.SdLinks,caps.ConvertOnNas);
+                session.Token,caps.Full,caps.SdLinks,caps.ConvertOnNas,caps.PcScan?ScanHere:null,paired.LinkFromPc);
           } catch(OperationCanceledException) when(session.IsCancellationRequested) {
           } catch(Exception e) { failure=e; }
           finally { if(!explorer.IsDisposed)explorer.Close(); }
@@ -71,7 +87,7 @@ internal sealed partial class ConnectedSwitchPane
             ClientSize=new Size(860,540);MinimumSize=new Size(640,360);Padding=new Padding(14);
             list.Columns.Add("Name",405);list.Columns.Add("Type / compatibility",220);list.Columns.Add("Size",110);
             list.Resize+=(_,_)=>list.Columns[0].Width=Math.Max(180,list.ClientSize.Width-350);
-            foreach(var (key,label) in new[]{("UP","Up"),("REFRESH","Refresh"),("SCAN","Scan this folder")}){
+            foreach(var (key,label) in new[]{("UP","Up"),("REFRESH","Refresh"),("SCAN","Scan this folder"),("PCSCAN","Scan on PC")}){
                 var b=new Button{Text=label,AutoSize=true};commands[key]=b;
                 b.Click+=(_,_)=>ChooseIndex(rows.ToList().FindIndex(x=>x.Key==key));toolbar.Controls.Add(b);
             }

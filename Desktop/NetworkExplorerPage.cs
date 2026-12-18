@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 
+using Avalonia.Platform.Storage;
 namespace Nexus.Desktop;
 
 internal sealed partial class MainWindow
@@ -15,10 +16,19 @@ internal sealed partial class MainWindow
         var explorer=new NetworkBrowserWindow();Exception? failure=null;
         explorer.Opened+=async (_,_)=>{
           try{
+            async Task<Nexus.Pc.NetworkPcScan?> ScanHere(string location){
+                var chosen=await explorer.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions{
+                    Title="Select the same SMB or NFS folder on this computer — "+location,AllowMultiple=false});
+                if(chosen.Count==0)return null;
+                var folder=chosen[0].TryGetLocalPath()??throw new IOException("Mount the share on this computer and choose its folder.");
+                var keys=RememberedKeys.Current.Open(KeyFile);
+                var progress=new Progress<string>(explorer.SetStatus);
+                return await Task.Run(()=>Nexus.Pc.NetworkPcScan.Read(folder,keys,progress,session.Token),session.Token);
+            }
             var caps=await paired.NetworkCapabilities(session.Token);
             await NetworkExplorer.Run(paired.NetworkRequest,explorer.Choose,
                 text=>explorer.Report("Network Direct Play",text,true),explorer.SetStatus,
-                text=>explorer.Report("Network Direct Play",text,false),title=>{added=true;var result=title+" - Ready on HOME";if(!directResults.Contains(result))directResults.Add(result);},session.Token,caps.Full,caps.SdLinks,caps.ConvertOnNas);
+                text=>explorer.Report("Network Direct Play",text,false),title=>{added=true;var result=title+" - Ready on HOME";if(!directResults.Contains(result))directResults.Add(result);},session.Token,caps.Full,caps.SdLinks,caps.ConvertOnNas,caps.PcScan?ScanHere:null,paired.LinkFromPc);
           }catch(OperationCanceledException) when(session.IsCancellationRequested){
           }catch(Exception e){failure=e;}
           finally{if(explorer.IsVisible)explorer.Close();}
@@ -56,7 +66,7 @@ internal sealed partial class MainWindow
             Border Legend(string text,IBrush ink)=>new(){Background=Brush.Parse("#172034"),Padding=new Thickness(6,3),
                 Child=new TextBlock{Text=text,Foreground=ink,TextWrapping=TextWrapping.Wrap}};
             Place(Legend(NetworkExplorer.ReadyLegend,green),4);Place(Legend(NetworkExplorer.CompressedLegend,yellow),5);
-            foreach(var (key,label) in new[]{("UP","Up"),("REFRESH","Refresh"),("SCAN","Scan this folder")}){
+            foreach(var (key,label) in new[]{("UP","Up"),("REFRESH","Refresh"),("SCAN","Scan this folder"),("PCSCAN","Scan on PC")}){
                 var b=new Button{Content=label,Margin=new Thickness(0,0,6,0)};commands[key]=b;
                 b.Click+=(_,_)=>ChooseIndex(rows.ToList().FindIndex(r=>r.Key==key));toolbar.Children.Add(b);
             }

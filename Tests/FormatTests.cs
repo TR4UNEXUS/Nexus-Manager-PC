@@ -82,6 +82,7 @@ internal static class FormatTests
             }
         }
         Verify("cart.xci",xci);
+        NetworkPcScanTests.Run(root,path,xci,keys);
         var stripped=files.Where(f=>!f.name.EndsWith(".cert")).ToList();
         Verify("no-cert.nsp",Container(false,stripped),true);
         Verify("redacted.xci",XciWithoutCertificate(stripped),true);
