@@ -4,6 +4,14 @@ Manage a Nexus USB game drive on Windows, macOS or Linux. Browse installed games
 
 [Download the Windows installer](https://github.com/TR4UNEXUS/Nexus-Manager-PC/releases/latest/download/Nexus-Manager-PC-win-x64-Setup.exe)
 
+## Changes in 0.1.51
+
+- You can now delete Direct Play games from the USB library on your PC. This removes the selected game’s package files from the USB drive, including compressed originals. Keep a backup of any files you want to use again.
+- Manager checks which files other games still need and keeps those files. A changed game header is less likely to block removal of unrelated games.
+- Removing a linked game also clears its pending import. Open Nexus Manager on Switch with the drive connected to update HOME.
+- If the drive disconnects during removal, use Recover library before trying again.
+- Direct Play now supports up to 1,024 packages per game, including the base game, updates and DLC. Use Switch Manager 0.2.92 for larger collections.
+
 ## Changes in 0.1.49
 
 - All five NX5 editions now update their bundled services, including RoomCircuit and the network reader. CardsNX updates with its matching pack.

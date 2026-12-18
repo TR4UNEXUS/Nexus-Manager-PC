@@ -464,6 +464,8 @@ internal sealed partial class MainWindow
         var stage = new Progress<string>(s => status.Text = s);
         var root=await paired.Browse([]);var folders=root.Any(f=>f.Folder && f.Name.Equals("Games",StringComparison.OrdinalIgnoreCase))?await paired.Browse(["Games"]):[];
         int done=0;
+        if(!beta && selected.GroupBy(p=>p.FamilyId).Any(g=>g.Count()>256) &&
+            !await Confirm("Large Direct Play game",GameFolderWriter.CapacityHelp,"Continue"))return;
         int familyCount=selected.Select(p=>p.FamilyId).Distinct().Count();
         int nextFile=1;
         foreach(var group in selected.GroupBy(p=>p.FamilyId)){
@@ -475,6 +477,8 @@ internal sealed partial class MainWindow
                 if(matches.Length>1)throw new IOException("Multiple game folders match this title.");
                 var folder=matches.FirstOrDefault()?.Name??title+suffix;
                 using var job = beta ? new CompressionJob() : null;
+                if (!beta && group.Count()>GameFolderWriter.MaxPackages)
+                    throw new IOException($"Select up to {GameFolderWriter.MaxPackages:N0} packages per game, including the base, update and DLC.");
                 IReadOnlyList<GameFolderPackage> parts = group.ToArray();
                 if (job != null) {
                     parts = [await DirectPlayCompression.Prepare(job, parts, k, KeyFile, stage, token)];

@@ -207,8 +207,8 @@ internal sealed partial class MainWindow : Window
     {
         var games=library.SelectedItems!.Cast<Family>().ToList();var v=Target;var k=RememberedKeys.Current.Open(KeyFile);
         if(games.Count==0)throw new IOException("Select one or more installed games.");
-        if(games.Any(g=>g.DirectFolder!=null))throw new IOException("Use Switch Manager to unlink a Direct Play folder.");
-        if(!await Confirm("Delete selected games",$"Remove {games.Count} selected game(s) and their unshared files from {v.Root}? Your Switch saves are kept.\n\n"+string.Join("\n",games.Select(g=>g.Name)),"Delete selected"))return;
+        string direct=games.Any(g=>g.DirectFolder!=null)?" Direct Play will delete package files in the selected Games folders, including compressed originals.":"";
+        if(!await Confirm("Delete selected games",$"Remove {games.Count} selected game(s) and their unshared files from {v.Root}?{direct} Your Switch saves are kept.\n\n"+string.Join("\n",games.Select(g=>g.Name)),"Delete selected"))return;
         long total=0;foreach(var game in games){var result=await Task.Run(()=>Library.Delete(v.Root,k,game,Token,v.Check));total+=result.Bytes;}
         await RefreshLibrary();status.Text=$"Freed {Size(total)}. Switch sync is ready.";
     }

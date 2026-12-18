@@ -92,6 +92,8 @@ partial class LibraryWindow
             if(compress) review+="\n\n"+DirectPlayCompression.Help;
             else if(packages.Any(p=>p.Games.Any(g=>g.Kind=="Update")))
                 review+="\n\nOlder update-only packages can be removed after the new update is verified. Packages containing a base game or DLC are kept.";
+            if (!compress && groups.Any(g => g.Count() > 256))
+                review += "\n\n" + GameFolderWriter.CapacityHelp;
             review += "\n\n" + FolderRequirements;
             if (MessageBox.Show(this, review, "Direct Play USB", MessageBoxButtons.OKCancel,
                 MessageBoxIcon.Information) != DialogResult.OK)

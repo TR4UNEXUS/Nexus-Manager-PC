@@ -51,6 +51,9 @@ internal sealed partial class ConnectedSwitchPane
         var root=await link.Browse([]);
         var folders=root.Any(f=>f.Folder&&f.Name.Equals("Games",StringComparison.OrdinalIgnoreCase))?
             await link.Browse(["Games"]):new List<RemoteFile>();
+        if(!beta && selected.GroupBy(p=>p.FamilyId).Any(g=>g.Count()>256) &&
+            MessageBox.Show(this, GameFolderWriter.CapacityHelp+"\n\nContinue uploading?", "Large Direct Play game",
+                MessageBoxButtons.OKCancel, MessageBoxIcon.Information)!=DialogResult.OK)return;
         int familyCount=selected.Select(p=>p.FamilyId).Distinct().Count();
         int nextFile=1;
         foreach(var group in selected.GroupBy(p=>p.FamilyId)){
@@ -63,6 +66,8 @@ internal sealed partial class ConnectedSwitchPane
                 if(matches.Count>1)throw new IOException("More than one Direct Play folder matches this game.");
                 string folder=matches.Count==1?matches[0].Name:title+suffix;
                 using var job = beta ? new CompressionJob() : null;
+                if (!beta && group.Count()>GameFolderWriter.MaxPackages)
+                    throw new IOException($"Select up to {GameFolderWriter.MaxPackages:N0} packages per game, including the base, update and DLC.");
                 IReadOnlyList<GameFolderPackage> parts = group.ToArray();
                 if (job != null) {
                     parts = [await DirectPlayCompression.Prepare(job, parts, keys, keyFile, stage, token)];

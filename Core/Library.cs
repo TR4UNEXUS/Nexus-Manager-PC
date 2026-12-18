@@ -23,6 +23,7 @@ public record Family(ulong Id,string Name,List<Member> Members,long Bytes,bool C
     public CompressionState Compression { get; init; }
     public string? DirectFolder { get; init; }
     internal HashSet<string>? DirectPackages { get; init; }
+    internal Dictionary<string,(long Length,long Stamp)>? DirectSnapshot {get;init;}
     public byte[]? Icon {get;init;}
 }
 public record Inventory(List<Family> Games,int Unidentified,Dictionary<string,long> Files)
@@ -30,6 +31,8 @@ public record Inventory(List<Family> Games,int Unidentified,Dictionary<string,lo
     public string? DeletionBlocker {get;init;}
     public HashSet<string> LinkedIds {get;init;}=[];
     internal Dictionary<string,string> LinkedPackages {get;init;}=[];
+    internal HashSet<string> ReservedContent {get;init;}=[];
+    internal HashSet<ulong> ReservedFamilies {get;init;}=[];
 
     // Only coalesce display rows. Keep the ownership scan intact for deletion,
     // recovery and import. A title ID alone cannot distinguish an installed copy.
@@ -51,7 +54,7 @@ public record Inventory(List<Family> Games,int Unidentified,Dictionary<string,lo
 }
 public record DeleteResult(int Files,long Bytes,int Shared,string Receipt);
 
-public static class Library
+public static partial class Library
 {
     const string Sync="nexus/pc-import/v1/removals";
     static bool Hex(string s,int length)=>s.Length==length&&s.All(Uri.IsHexDigit);
@@ -107,6 +110,8 @@ public static class Library
         List<Member> members=[];Dictionary<string,ControlInfo> controls=[];int unknown=0;
         string? blocker=null;
         var damagedPayloads=new Dictionary<string,(byte ExpectedType,string Detail)>();
+        var reservedContent=new HashSet<string>();
+        var reservedFamilies=new HashSet<ulong>();
         var linkedIds=new HashSet<string>();
         var linkedPackages=new Dictionary<string,string>();
         string Describe(string path,string reason)=>Path.GetRelativePath(root,path)+" — "+reason;
@@ -143,10 +148,27 @@ public static class Library
                     }
                     switch(nca.Header.ContentType){
                         case NcaContentType.Meta:
-                            // Content identity must also authenticate the ownership manifest.
+                            bool matches;
                             using(var meta=storage.AsStream(FileAccess.Read,true))
-                                Need(Packages.Hex(SHA256.HashData(meta)[..16])==id,"Metadata content ID mismatch");
-                            members.Add(new(id,Packages.ReadManifest(nca,(nca.Header.TitleId>>56)==5)));break;
+                                matches=Packages.Hex(SHA256.HashData(meta)[..16])==id;
+                            // A rebuilt header can change the outer ID. Require the inner
+                            // filesystem integrity checks, title, types and references.
+                            // Never use a mismatched physical manifest to authorise removal.
+                            var owner=Packages.ReadManifest(nca,(nca.Header.TitleId>>56)==5);
+                            if(!matches){
+                                if(package==null){
+                                    unknown++;
+                                    reservedContent.Add(id);
+                                    reservedContent.UnionWith(owner.References.Select(r=>r.Id));
+                                    reservedFamilies.Add(owner.Family);
+                                    break;
+                                }
+                                // OpenArchive independently matched the exact file, name,
+                                // offset and length in the backing package. Only a folder
+                                // deletion can retire these links, never a physical NCA.
+                                reservedFamilies.Add(owner.Family);
+                            }
+                            members.Add(new(id,owner));break;
                         case NcaContentType.Control when readControls:
                             var control=ControlInfo.Read(nca);if(control!=null)controls[id]=control;break;
                     }
@@ -209,7 +231,7 @@ public static class Library
                 {Compression=state,Icon=artwork.Select(c=>c.Icon).FirstOrDefault(icon=>icon!=null)});
         }
         if(readControls)CompressedReplacement.IdentifyPreviousCopies(root,games,token);
-        return new(games.OrderBy(g=>g.Name,StringComparer.CurrentCultureIgnoreCase).ToList(),unknown,files){DeletionBlocker=blocker,LinkedIds=linkedIds,LinkedPackages=linkedPackages};
+        return new(games.OrderBy(g=>g.Name,StringComparer.CurrentCultureIgnoreCase).ToList(),unknown,files){DeletionBlocker=blocker,LinkedIds=linkedIds,LinkedPackages=linkedPackages,ReservedContent=reservedContent,ReservedFamilies=reservedFamilies};
     }
 
     // Little-endian, versioned receipt. Paths and commands are never accepted from the drive.
@@ -237,7 +259,13 @@ public static class Library
         var dir=SyncPath(root,"");System.IO.Directory.CreateDirectory(dir);
         foreach(var folder in System.IO.Directory.EnumerateDirectories(dir)){
             var tx=Path.GetFileName(folder);if(!Guid.TryParseExact(tx,"N",out _))continue;
-            SyncPath(root,tx);bool committed=File.Exists(SyncPath(root,tx+".del"));
+            SyncPath(root,tx);
+            if(File.Exists(SyncPath(root,tx+"/direct.json"))){
+                RecoverDirect(root,tx,check);
+                continue;
+            }
+            check();File.Delete(SyncPath(root,tx+"/direct.tmp"));
+            bool committed=File.Exists(SyncPath(root,tx+".del"));
             foreach(var item in System.IO.Directory.EnumerateFiles(folder,"*.held")){
                 var id=Path.GetFileNameWithoutExtension(item);Need(Hex(id,32),"Unexpected staged USB content.");
                 var held=SyncPath(root,tx+"/"+id+".held");check();
@@ -286,15 +314,31 @@ public static class Library
         return (count,errors);
     }
 
+    static void WriteRights(string path,byte[] receipt,SortedSet<string> rights)
+    {
+        if(rights.Count>4096)throw new InvalidDataException("Too many permissions in this game.");
+        using(var data=new MemoryStream()){
+            using(var writer=new BinaryWriter(data,Encoding.UTF8,true)){
+                writer.Write("NPR1"u8);writer.Write(receipt.AsSpan(receipt.Length-32));writer.Write(rights.Count);
+                foreach(var id in rights)writer.Write(Convert.FromHexString(id));
+            }
+            var body=data.ToArray();
+            using var output=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+            output.Write(body);output.Write(SHA256.HashData(body));output.Flush(true);
+        }
+    }
+
     public static DeleteResult Delete(string root,KeySet keys,Family selected,CancellationToken token,Action check)
     {
-        if(selected.DirectFolder!=null)throw new InvalidDataException("Use Switch Manager to unlink a Direct Play folder.");
         check();using var guard=Lock(root);CompressedReplacement.Recover(root,check);Recover(root,check);
         var now=Scan(root,keys,token,readControls:false);
         if(now.DeletionWarning is {} warning)throw new InvalidDataException(warning);
+        if(selected.DirectFolder!=null)return DeleteDirect(root,keys,selected,now,token,check);
+        Need(!now.ReservedFamilies.Contains(selected.Id),"This game's metadata changed. Restore it before deleting the installed copy.");
         var game=now.Games.SingleOrDefault(g=>g.Id==selected.Id);
         Need(game!=null && (game.Id>>56)==1 && game.Complete && Receipt(game).SequenceEqual(Receipt(selected)),"This game changed or is outside the supported deletion format. Refresh the library before deleting.");
         var protectedIds=now.Games.Where(g=>g.Id!=selected.Id).SelectMany(g=>g.Members).SelectMany(AllIds).ToHashSet();
+        protectedIds.UnionWith(now.ReservedContent);
         var all=game!.Members.SelectMany(AllIds).Distinct().Where(now.Files.ContainsKey).ToArray();
         var remove=all.Where(id=>!protectedIds.Contains(id)).ToArray();
         Need(!remove.Any(now.LinkedIds.Contains),"This selection contains Direct Play links. Use Switch Manager to unlink the game.");
@@ -310,16 +354,7 @@ public static class Library
                 var header=new Nca(keys,storage).Header;
                 if(header.HasRightsId)rights.Add(Packages.Hex(header.RightsId));
             }
-            if(rights.Count>4096)throw new InvalidDataException("Too many permissions in this game.");
-            using(var data=new MemoryStream()){
-                using(var writer=new BinaryWriter(data,Encoding.UTF8,true)){
-                    writer.Write("NPR1"u8);writer.Write(receipt.AsSpan(receipt.Length-32));writer.Write(rights.Count);
-                    foreach(var id in rights)writer.Write(Convert.FromHexString(id));
-                }
-                var body=data.ToArray();
-                using var output=new FileStream(SyncPath(root,tx+"/rights.tmp"),FileMode.CreateNew,FileAccess.Write,FileShare.None);
-                output.Write(body);output.Write(SHA256.HashData(body));output.Flush(true);
-            }
+            WriteRights(SyncPath(root,tx+"/rights.tmp"),receipt,rights);
             foreach(var id in remove){
                 token.ThrowIfCancellationRequested();check();var original=ContentPath(root,id);
                 Need(new FileInfo(original).Length==now.Files[id],"A USB content file changed.");

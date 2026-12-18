@@ -182,6 +182,7 @@ try {
         if(args.Length>=3){
             var keys=Packages.OpenKeys(args[0]);
             var shared=Packages.Inspect(args[2],keys,default);
+            DirectRemovalTests.Run(root,keys,args[1],package,shared);
             // A Switch-created Direct Play metadata link is exactly 512 bytes.
             // Its manifest still protects any content shared with another game.
             {

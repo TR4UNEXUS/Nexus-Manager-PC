@@ -25,7 +25,10 @@ public sealed class GameFolderWriter(string root, Func<string, GameFolderPackage
     Func<string,Stream,CancellationToken,Action<long,long>,GameFolderIndexFiles>? index = null,
     bool singleCompressedCopy = false)
 {
-    const int MaxPackages = 256, MaxPathBytes = 255, BufferSize = 1024 * 1024;
+    // Matches Switch direct_play_limits.hpp. Count final paths, not compressed originals.
+    public const int MaxPackages = 1024;
+    const int MaxPathBytes = 255, BufferSize = 1024 * 1024;
+    public const string CapacityHelp = "For more than 256 packages per game, use Switch Manager 0.2.91 or later.";
     static readonly StringComparer Names = StringComparer.OrdinalIgnoreCase;
     static readonly HashSet<string> Parts = new(["base","game","update","updates","dlc","add-ons","addons"], Names);
     static readonly HashSet<string> SystemNames = new(["System Volume Information","Nintendo","emuMMC","atmosphere","bootloader",
@@ -58,7 +61,7 @@ public sealed class GameFolderWriter(string root, Func<string, GameFolderPackage
         var answer = result.ToString().Trim(' ','.','$');
         var stem = answer.Split('.')[0].TrimEnd(' ').ToUpperInvariant();
         if (stem is "CON" or "PRN" or "AUX" or "NUL" ||
-            (stem.Length==4 && (stem.StartsWith("COM") || stem.StartsWith("LPT")) && "123456789¹²³".Contains(stem[3])))
+            (stem.Length==4 && (stem.StartsWith("COM") || stem.StartsWith("LPT")) && "123456789Â¹Â²Â³".Contains(stem[3])))
             answer = Clean("_"+answer,limit);
         return answer;
     }
@@ -104,7 +107,7 @@ public sealed class GameFolderWriter(string root, Func<string, GameFolderPackage
                 else
                 {
                     if (files.Count >= 3 * MaxPackages || (linkPaths.Add(LinkPath(child)) && linkPaths.Count > MaxPackages))
-                        throw new IOException("Too many packages in this game folder.");
+                        throw new IOException($"Direct Play supports up to {MaxPackages:N0} packages per game, including the base, update and DLC.");
                     var package = inspect(child);
                     if (family.HasValue && family != package.FamilyId) throw new InvalidDataException("Mixed game folder.");
                     family = package.FamilyId;
@@ -221,12 +224,13 @@ public sealed class GameFolderWriter(string root, Func<string, GameFolderPackage
         return true;
     }
 
-    IEnumerable<Folder> ExistingFolders()
+    IEnumerable<Folder> ExistingFolders(string? only)
     {
         string games=Safe(Path.Combine(root,"Games"));
         if(!Directory.Exists(games))yield break;
         foreach(string path in Directory.EnumerateDirectories(games)) {
             Check();
+            if(only!=null && path!=only)continue;
             if(ReservedFolder(Path.GetFileName(path)) || !Fits(path))continue;
             Folder folder;
             try {folder=ReadFolder(Safe(path));}
@@ -235,10 +239,11 @@ public sealed class GameFolderWriter(string root, Func<string, GameFolderPackage
         }
     }
 
-    public List<Family> ReadLibrary()
+    public List<Family> ReadLibrary()=>ReadLibrary(null);
+    internal List<Family> ReadLibrary(string? only)
     {
         var games=new List<Family>();
-        foreach(var folder in ExistingFolders()) {
+        foreach(var folder in ExistingFolders(only)) {
             var packages=folder.Files.Select(f=>known[f]).ToList();
             var parts=packages.SelectMany(p=>p.Games.Select(g=>(Package:p,Game:g)))
                 .GroupBy(x=>(x.Game.Kind,x.Game.Id,x.Game.Version))
@@ -252,6 +257,9 @@ public sealed class GameFolderWriter(string root, Func<string, GameFolderPackage
             games.Add(new Family(folder.Family!.Value,art.Select(p=>p.Title).FirstOrDefault(t=>!string.IsNullOrEmpty(t))
                 ??Path.GetFileName(folder.Path),members,folder.Files.Sum(f=>new FileInfo(f).Length),true) {
                     DirectFolder=folder.Path,Icon=art.Select(p=>p.Control?.Icon).FirstOrDefault(i=>i!=null),
+                    DirectSnapshot=folder.Files.ToDictionary(Path.GetFullPath,f=>{
+                        var info=new FileInfo(f);return (info.Length,info.LastWriteTimeUtc.Ticks);
+                    },StringComparer.Ordinal),
                     DirectPackages=folder.Files.Select(Path.GetFullPath).ToHashSet(OperatingSystem.IsWindows()?StringComparer.OrdinalIgnoreCase:StringComparer.Ordinal)
                 });
         }
@@ -382,7 +390,7 @@ public sealed class GameFolderWriter(string root, Func<string, GameFolderPackage
         if (!reuse)
         {
             if (folder.Files.Count >= 3 * MaxPackages || (folder.LinkPaths.Count >= MaxPackages && !folder.LinkPaths.Contains(LinkPath(destination))))
-                throw new IOException("The Switch supports up to 256 distinct linked packages per game folder.");
+                throw new IOException($"Direct Play supports up to {MaxPackages:N0} packages per game, including the base, update and DLC.");
             if (folder.EntryCount>=8192) throw new IOException("Adding another file would exceed the Switch game folder entry limit.");
             if (VolumeSpace.IsFat32(drive) && length > uint.MaxValue)
                 throw new IOException("This package exceeds the FAT32 file size limit. Use an exFAT drive for this game.");
@@ -610,7 +618,7 @@ public sealed class GameFolderWriter(string root, Func<string, GameFolderPackage
                             File.Delete(Safe(path));folder.Files.Remove(path);folder.EntryCount--;known.Remove(path);
                             if(!folder.Files.Any(f=>Names.Equals(LinkPath(f),LinkPath(path))))folder.LinkPaths.Remove(LinkPath(path));
                             result.OldUpdatesRemoved++;
-                        } catch(Exception e) when(PackageInstallQueue.CanReport(e)){Check();result.CleanupNotes.Add(path+" · "+e.Message);}
+                        } catch(Exception e) when(PackageInstallQueue.CanReport(e)){Check();result.CleanupNotes.Add(path+" Â· "+e.Message);}
                     }
                 }
                 (copied ? result.Copied : result.Reused).Add(package.SourcePath);

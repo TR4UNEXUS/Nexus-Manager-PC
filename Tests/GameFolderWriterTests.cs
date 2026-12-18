@@ -20,7 +20,9 @@ static class GameFolderWriterTests
             using var file=File.OpenRead(path);
             var id=(byte)file.ReadByte(); var type=file.ReadByte(); var version=file.ReadByte();
             var family=(ulong)id<<16;
-            var game=new Game(family+(ulong)type,(uint)version,type switch {0=>"Base game",1=>"Update",_=>"DLC"}){FamilyId=family};
+            var partId=family+(ulong)type;
+            if(id==6 && type==2)partId=family+0x1000+(ulong)(version | (file.ReadByte()<<8));
+            var game=new Game(partId,(uint)version,type switch {0=>"Base game",1=>"Update",_=>"DLC"}){FamilyId=family};
             return new(path,family,type==2?null:titles[id],[game]);
         }
         GameFolderPackage Source(string name,byte id,byte type,byte version,int size=32,int variant=0)
@@ -122,15 +124,25 @@ static class GameFolderWriterTests
         Expect(Add(large).Copied.Count==1,"Retry failed copy");
 
         var full=Directory.CreateDirectory(Path.Combine(usb,"Games","Capacity")).FullName;
-        for(int i=0;i<256;i++)
-            File.WriteAllBytes(Path.Combine(full,i+".nsp"),[(byte)6,1,(byte)i]);
+        titles[6]="Capacity";
+        void Part(int i)
+        {
+            File.WriteAllBytes(Path.Combine(full,i+".nsp"),[6,(byte)Math.Min(i,2),(byte)i,(byte)(i>>8)]);
+        }
+        for(int i=0;i<266;i++)Part(i);
+        var reused=Add(Read(Path.Combine(full,"0.nsp")));
+        string import=Path.Combine(usb,"nexus","pc-import","v1","direct-play","0000000000060000.link");
+        Expect(reused.Reused.Count==1 && File.ReadAllLines(import).Length==270,"Base, update and 264 DLC in one request.");
+        for(int i=266;i<GameFolderWriter.MaxPackages;i++)Part(i);
         string fullOriginal=Path.Combine(full,"0.nsz");
         File.Copy(Path.Combine(full,"0.nsp"),fullOriginal);
-        titles[6]="Capacity";
         var atLimit=Add(Read(fullOriginal));
         Expect(atLimit.Reused.Count==1 && atLimit.Folders.Single()==full,"Count each original and its converted NSP as one Switch link.");
-        var exceeds=Add(Source("extra-capacity.nsp",6,2,0));
-        Expect(exceeds.Copied.Count==0 && exceeds.Failures.Count==1,"Enforce 256 distinct output paths.");
+        var receipt=File.ReadAllLines(import);
+        Expect(receipt.Length==1028 && receipt.Skip(4).Distinct().Count()==1024,"All 1,024 playable files are in the request.");
+        var exceeds=Add(Source("extra-capacity.nsp",6,2,0,variant:1));
+        Expect(exceeds.Copied.Count==0 && exceeds.Failures.Count==1 && receipt.SequenceEqual(File.ReadAllLines(import)),
+            "Reject a 1,025th distinct output without replacing the good request.");
         Console.WriteLine("Game folder grouping, original bytes, names, existing libraries, collisions, cancellation and retry passed.");
     }
 

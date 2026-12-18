@@ -23,7 +23,7 @@ internal sealed partial class MainWindow
             foreach(var f in scan.Files)files.Add(f);
             status.Text=$"{files.Count} queued · {scan.Unreadable} unreadable · {scan.AlreadyQueued} duplicates";
         }
-        var panel=Page(Stack(Hint(direct?"Drop packages or folders here. Copy to USB groups games, updates and DLC and prepares a Switch import.":"Drop packages or folders here. Review the queue, then install to the selected USB drive."),
+        var panel=Page(Stack(Hint(direct?"Drop packages or folders here. Copy to USB groups games, updates and DLC and prepares a Switch import. " + GameFolderWriter.CapacityHelp:"Drop packages or folders here. Review the queue, then install to the selected USB drive."),
             Row(Button("Add files…",async()=>await Add(await Files("Choose packages",["*.nsp","*.nsz","*.nsx","*.xci","*.xcz"]))),
                 Button("Add folder…",async()=>{if(await Folder("Add a package folder") is string p) await Add([p]);}),
                 Button("Remove selected",()=>{foreach(var f in list.SelectedItems!.Cast<QueuedFile>().ToList())files.Remove(f);return Task.CompletedTask;}),

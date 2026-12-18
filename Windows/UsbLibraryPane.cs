@@ -455,15 +455,15 @@ sealed class UsbLibraryPane : UserControl
             string? reason=recover.Visible?"Choose Recover library to finish the interrupted deletion first.":null;
             foreach(var game in selected){
                 if(reason!=null)break;
-                if(game.DirectFolder!=null)reason=game.Name+" uses Direct Play. Unlink it in Switch Manager first. This keeps the original files in the Games folder.";
-                else if((game.Id>>56)!=1)reason=game.Name+" uses a title ID that PC deletion does not support.";
+                if((game.Id>>56)!=1)reason=game.Name+" uses a title ID that PC deletion does not support.";
                 else if(!game.Complete)reason=game.Name+" needs a file check.\n\n"+game.Members.SelectMany(m=>m.Issues).FirstOrDefault();
             }
             reason??=inventory?.DeletionWarning;
             if(reason!=null){MessageBox.Show(this,reason,"Delete USB games",MessageBoxButtons.OK,MessageBoxIcon.Information);return;}
         }
         var question=recovery?"Recover the interrupted USB deletion?":
-            "Permanently remove the USB files for these games, including their updates and DLC?\n\n"+
+            "Permanently remove the USB files for these games, including their updates and DLC?\n"+
+            (selected.Any(g=>g.DirectFolder!=null)?"Direct Play will delete the package files in the selected Games folders, including compressed originals. Other files stay in place.\n":"")+"\n"+
             string.Join("\n",selected.Take(10).Select(g=>g.Name))+(selected.Count>10?$"\n… and {selected.Count-10} more":"")+
             "\n\nOpen Switch Manager 0.2.38 or later with this drive connected. It will update HOME and remove unused tickets for these games. Shared files, other installed copies and saved progress are kept.";
         if(MessageBox.Show(this,question,recovery?"Recover library":"Delete USB games",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
@@ -472,9 +472,9 @@ sealed class UsbLibraryPane : UserControl
             await StopSavings();token.ThrowIfCancellationRequested();
             if(recovery)await Task.Run(()=>Library.RecoverInterrupted(target.Root,target.Check),token);
             else{
-                var keyset=RememberedKeys.Current.Open(keys);long freed=0;
-                foreach(var game in selected){status.Text="Removing "+game.Name+"…";freed+=(await Task.Run(()=>Library.Delete(target.Root,keyset,game,token,target.Check),token)).Bytes;}
-                result=$"Removed {selected.Count} game(s) · {FormatSize(freed)} freed";
+                var keyset=RememberedKeys.Current.Open(keys);long freed=0;int shared=0;
+                foreach(var game in selected){status.Text="Removing "+game.Name+"…";var deletion=await Task.Run(()=>Library.Delete(target.Root,keyset,game,token,target.Check),token);freed+=deletion.Bytes;shared+=deletion.Shared;}
+                result=$"Removed {selected.Count} game(s) · {FormatSize(freed)} freed"+(shared>0?$" Â· {shared} shared files kept":"");
             }
         }catch(OperationCanceledException){result="Stopped. Review the remaining games.";}
         catch(Exception ex){MessageBox.Show(this,ex.Message,"USB library",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
