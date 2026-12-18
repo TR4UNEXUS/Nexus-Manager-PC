@@ -85,7 +85,13 @@ else
 </dict></plist>
 EOF
   while IFS= read -r -d '' file; do
-    if /usr/bin/file -b "$file" | grep -q 'Mach-O'; then codesign --force --sign - "$file"; fi
+    if /usr/bin/file -b "$file" | grep -q 'Mach-O'; then
+      # The SDK can ship an already signed garbage collector. Keep its valid signature.
+      if [[ "${file##*/}" == libclrgc.dylib ]] && codesign --verify --strict "$file" 2>/dev/null; then
+        continue
+      fi
+      codesign --force --sign - "$file"
+    fi
   done < <(find "$root/Frameworks" "$payload" -type f \( -perm -111 -o -name '*.dylib' \) -print0)
   codesign --force --sign - "$stage/root/Applications/Nexus Manager.app"
   codesign --verify --strict "$stage/root/Applications/Nexus Manager.app"

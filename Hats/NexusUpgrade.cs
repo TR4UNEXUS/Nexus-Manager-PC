@@ -17,7 +17,8 @@ internal static class NexusUpgrade
 
     public static void CheckRequired(JsonElement identity, string source, HashSet<string> scheduled)
     {
-        if (!identity.TryGetProperty("version", out var version) || version.GetString() != "NX5") return;
+        if (!identity.TryGetProperty("version", out var version) || version.GetString() is not string name ||
+            (name != "NX5" && !name.StartsWith("NX5.", StringComparison.Ordinal))) return;
         void Need(string file)
         {
             if (!scheduled.Contains(file) || (!file.EndsWith(".flag",StringComparison.OrdinalIgnoreCase) &&
@@ -26,11 +27,15 @@ internal static class NexusUpgrade
         }
         foreach (var file in new[] { "bootloader/hekate_ipl.ini", "atmosphere/stratosphere.romfs",
             "atmosphere/config/system_settings.ini", "atmosphere/kips/nexus-loader.kip", "manifest.json",
-            "switch/.overlays/NX-FanControl.ovl", "switch/.overlays/ovlmenu.ovl",
+            "switch/.overlays/ovlmenu.ovl",
             "atmosphere/contents/420000000007E51B/exefs.nsp" }) Need(file);
         void Module(string id) { Need($"atmosphere/contents/{id}/exefs.nsp"); Need($"atmosphere/contents/{id}/flags/boot2.flag"); }
-        foreach (var id in new[] { "00FF0000B378D640", "420000004E585250", "420000000007E51A", "420000000000000B" }) Module(id);
+        foreach (var id in new[] { "420000004E585250", "420000000007E51A", "420000000000000B" }) Module(id);
         var fields = identity.GetProperty("components");
+        if (fields.TryGetProperty("nx_fancontrol", out _)) {
+            Module("00FF0000B378D640");
+            Need("switch/.overlays/NX-FanControl.ovl");
+        }
         if (fields.TryGetProperty("horizon_oc", out _)) { Module("00FF0000636C6BFF"); Need("atmosphere/kips/hoc.kip"); Need("atmosphere/exosphere.bin"); }
         if (fields.TryGetProperty("xenosphere", out _))
             foreach (var file in new[] { "package3", "nexus-loader.kip", "hoc.kip" }) Need("bootloader/nexus-standard/" + file);

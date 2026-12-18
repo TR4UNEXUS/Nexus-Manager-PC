@@ -7,10 +7,10 @@ namespace Hats.Core;
 
 public static class PackNames
 {
-    static readonly Regex Filename = new(@"^Nexus-(NX[1-9][0-9]*)-(Standard-No-HOC|Standard-HOC|Nexus-Themed-HOC)(-Full)?\.zip$",
+    static readonly Regex Filename = new(@"^Nexus-(NX[1-9][0-9]{0,6}(?:\.[1-9][0-9]{0,2})?)-(Standard-No-HOC|Standard-HOC|Nexus-Themed-HOC)(-Full|-Xenosphere(?:-CardsNX)?)?\.zip\z",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    static string Label(string version, string edition, bool full)
+    static string Label(string version, string edition, string suffix)
     {
         string title = edition.ToLowerInvariant() switch {
             "standard-no-hoc" => "Standard No-HOC",
@@ -18,13 +18,18 @@ public static class PackNames
             "nexus-themed-hoc" => "Nexus-themed HOC",
             _ => edition
         };
-        return $"{version} – {title}" + (full ? " (Full)" : "");
+        return $"{version} – {title}" + (suffix.ToLowerInvariant() switch {
+            "-full" => " (Full)",
+            "-xenosphere" => " + Xenosphere",
+            "-xenosphere-cardsnx" => " + Xenosphere + CardsNX",
+            _ => ""
+        });
     }
 
     public static string FromFile(string filename)
     {
         var m = Filename.Match(filename);
-        return m.Success ? Label(m.Groups[1].Value.ToUpperInvariant(), m.Groups[2].Value, m.Groups[3].Success)
+        return m.Success ? Label(m.Groups[1].Value.ToUpperInvariant(), m.Groups[2].Value, m.Groups[3].Value)
             : Path.GetFileNameWithoutExtension(filename);
     }
 
@@ -34,7 +39,7 @@ public static class PackNames
         if (m.Success && (!version.Equals(m.Groups[1].Value, StringComparison.OrdinalIgnoreCase) ||
             !edition.Equals(m.Groups[2].Value, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException("The ZIP filename and its Nexus HATS version or edition disagree.");
-        return Label(version, edition, m.Success && m.Groups[3].Success);
+        return Label(version, edition, m.Groups[3].Value);
     }
 }
 
@@ -69,7 +74,7 @@ public sealed record LocalPack(string FilePath, string Label, long Size, string 
             v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
         var version = Field("version");
         var edition = Field("edition");
-        if (Field("product") != "Nexus HATS" || !Regex.IsMatch(version, @"^NX[1-9][0-9]{0,8}$") ||
+        if (Field("product") != "Nexus HATS" || !Regex.IsMatch(version, @"^NX[1-9][0-9]{0,6}(?:\.[1-9][0-9]{0,2})?\z") ||
             !Regex.IsMatch(edition, @"^[a-zA-Z0-9][a-zA-Z0-9-]{0,63}$"))
             throw new InvalidDataException("The ZIP has no valid Nexus HATS version and edition.");
         string label = PackNames.FromIdentity(Path.GetFileName(path), version, edition);

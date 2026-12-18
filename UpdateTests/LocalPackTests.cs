@@ -14,6 +14,20 @@ static class LocalPackTests
     {
         var test = Directory.CreateTempSubdirectory("nexus-local-hats-check-");
         try {
+            foreach (var version in new[] { "NX5.1", "NX5.12", "NX5.", "NX5.0", "NX5.01", "NX5.1.1", "NX5.1a" }) {
+                var path=Path.Combine(test.FullName,$"Nexus-{version}-Nexus-Themed-HOC-Xenosphere-CardsNX.zip");
+                using (var zip=ZipFile.Open(path,ZipArchiveMode.Create)) {
+                    using var writer=new StreamWriter(zip.CreateEntry("atmosphere/nexus-pack.json").Open());
+                    writer.Write("{\"product\":\"Nexus HATS\",\"version\":\""+version+"\",\"edition\":\"nexus-themed-hoc\"}");
+                }
+                bool valid=version is "NX5.1" or "NX5.12";
+                try {
+                    var info=await LocalPack.OpenAsync(path);
+                    if(!valid || info.Label!=version+" – Nexus-themed HOC + Xenosphere + CardsNX")
+                        throw new Exception("Wrong HATS version or edition: "+version);
+                }
+                catch(InvalidDataException) when(!valid) { }
+            }
             var name="Nexus-NX1-Nexus-Themed-HOC-Full.zip";
             var file=Path.Combine(test.FullName,name);
             void Make(string marker,string? privatePath=null)

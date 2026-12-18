@@ -4,6 +4,12 @@ Manage a Nexus USB game drive on Windows, macOS or Linux. Browse installed games
 
 [Download the Windows installer](https://github.com/TR4UNEXUS/Nexus-Manager-PC/releases/latest/download/Nexus-Manager-PC-win-x64-Setup.exe)
 
+## Changes in 0.1.52
+
+- The HATS Installer now recognises NX5.1 ZIP files and shows the full names of the Xenosphere and CardsNX editions.
+- Before updating your card, Manager checks that the files required by your edition are present.
+- For rebuilt network games, update the Switch to Nexus HATS NX5.1 and Nexus Manager 0.2.93. Open Manager on the Switch to verify and relink the game.
+
 ## Changes in 0.1.51
 
 - You can now delete Direct Play games from the USB library on your PC. This removes the selected game’s package files from the USB drive, including compressed originals. Keep a backup of any files you want to use again.
