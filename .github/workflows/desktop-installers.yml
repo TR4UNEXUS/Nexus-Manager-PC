@@ -1,20 +1,6 @@
 name: Linux and macOS installers
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'Desktop/**'
-      - 'UnixDisk/**'
-      - 'Core/**'
-      - 'Hats/**'
-      - 'CompressionHost/**'
-      - 'Windows/**'
-      - 'Formatter/**'
-      - 'Tests/**'
-      - 'DesktopChecks/**'
-      - 'UpdateTests/**'
-      - '.github/workflows/desktop-installers.yml'
 permissions:
   contents: read
 jobs:
@@ -23,19 +9,29 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {runner: ubuntu-24.04, rid: linux-x64, arch: x86_64}
-          - {runner: ubuntu-24.04-arm, rid: linux-arm64, arch: aarch64}
-          - {runner: macos-15-intel, rid: osx-x64, arch: x86_64}
-          - {runner: macos-15, rid: osx-arm64, arch: arm64}
+          - {runner: macos-26, rid: osx-arm64, arch: arm64}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+        with:
+          ref: 9a139178d6f407e9f109cd88d08afb51679cfd81
+          persist-credentials: false
+      - name: Verify release commit
+        run: test "$(git rev-parse HEAD)" = "9a139178d6f407e9f109cd88d08afb51679cfd81"
+      - name: Install a clean SDK
+        uses: actions/setup-dotnet@v4
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/release-sdk
         with:
           dotnet-version: |
             8.0.x
             10.0.x
+      - name: Use an isolated package cache
+        run: |
+          echo "NUGET_PACKAGES=$RUNNER_TEMP/nuget-release" >> "$GITHUB_ENV"
+          echo "DOTNET_ROOT=$RUNNER_TEMP/release-sdk" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/release-sdk" >> "$GITHUB_PATH"
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: |
